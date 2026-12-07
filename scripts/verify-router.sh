@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-# Live post-boot verification script for Tenda AC10 running OpenWrt 6.18
+# Live post-boot verification script for Tenda AC10 Dumb AP (OpenWrt 6.18, ap_tenda)
 set -euo pipefail
 
-ROUTER="${1:-root@192.168.1.1}"
+ROUTER="${1:-root@ap_tenda.local}"
+
+echo "=== HOST mDNS CHECK ==="
+getent hosts ap_tenda.local || echo "WARN: ap_tenda.local did not resolve via mDNS (try passing root@<DHCP_IP>)"
 
 ssh -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new "$ROUTER" 'sh -s' <<'REMOTE'
-echo "=== UPTIME, KERNEL & MEMORY ==="
+echo "=== UPTIME, HOSTNAME, KERNEL & MEMORY ==="
+cat /proc/sys/kernel/hostname
 uptime
 uname -a
 cat /etc/openwrt_release
@@ -19,7 +23,7 @@ ls -l /lib/upgrade/do_stage2 /lib/upgrade/stage2 /lib/upgrade/platform.sh
 sha256sum /dev/mtd1
 
 echo "=== INTERFACES & FACTORY MACS ==="
-for n in br-lan eth0 eth0.9 eth0.8 wlan0 wlan1; do
+for n in br-lan eth0 eth0.9 wlan0 wlan1; do
   [ -f "/sys/class/net/$n/address" ] && printf "%-8s %s (%s)\n" "$n" "$(cat /sys/class/net/$n/address)" "$(cat /sys/class/net/$n/operstate 2>/dev/null || echo ?)"
 done
 
@@ -40,19 +44,22 @@ echo "=== RESET BUTTON & SWITCH GPIOS ==="
 grep -iE 'reset|blue:|rtl836' /sys/kernel/debug/gpio 2>/dev/null || true
 echo "keys driver: $(readlink /sys/bus/platform/drivers/gpio-keys-polled/keys 2>/dev/null || echo NONE)"
 
-echo "=== SWITCH VLAN 9 (LAN) & VLAN 8 (WAN) ==="
+echo "=== SWITCH VLAN 9 (5-PORT DUMB AP: 0 1 2 3 4 6t) ==="
 swconfig dev switch0 show 2>/dev/null | grep -E 'link: port:|VLAN [89]:|ports:|fid:' || true
 
-echo "=== WAN, IPv4/IPv6 & DNS ==="
-ip -4 addr show dev eth0.8 2>/dev/null | grep inet || echo "NO IPv4 ON eth0.8"
+echo "=== DUMB AP IPv4 / IPv6 & CONNECTIVITY ==="
+ip -br addr show dev br-lan 2>/dev/null || true
 ip -6 route show default 2>/dev/null || true
-nslookup openwrt.org 127.0.0.1 2>&1 | head -n 8 || true
 ping -c 2 -W 2 1.1.1.1 || true
 
-echo "=== STORAGE, LISTENERS & TRIMMED DAEMONS ==="
+echo "=== TBF QoS & mDNS ==="
+ls -l /sbin/tc /usr/sbin/wifi-qos-tbf /usr/sbin/umdns 2>/dev/null || true
+find /lib/modules -name 'ifb.ko' -o -name 'sch_tbf.ko' -o -name 'sch_ingress.ko' -o -name 'act_mirred.ko' -o -name 'cls_u32.ko' 2>/dev/null || true
+ps | grep -E 'dropbear|umdns|dnsmasq|odhcpd|uhttpd|rpcd|pppd' | grep -v grep || true
+
+echo "=== STORAGE & TRIMMED BINARIES ==="
 df -h / /overlay /tmp
-netstat -ltn 2>/dev/null | grep -E ':22 |:53 |:80 ' || true
-for bin in apk uhttpd rpcd pppd; do
+for bin in fw4 nft dnsmasq odhcpd apk uhttpd rpcd pppd; do
   which "$bin" 2>/dev/null && echo "PRESENT=$bin" || echo "ABSENT=$bin"
 done
 REMOTE

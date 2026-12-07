@@ -12,10 +12,10 @@
    - `rootfs_data` (`mtd3`, 2.00 MiB JFFS2): `~1.9 MiB` free after first boot (`128–132 KiB` used).
 3. **Proprietary Realtek Wi-Fi Driver (`rtl8192cd` / WEXT):**
    - Uses Realtek's ported `RTK-8192FE-wlan-driver 3.8.0` via WEXT + `rtlmib` instead of upstream `mac80211`/`nl80211`.
-   - `iw` (`nl80211`) does not control `wlan0`/`wlan1`, and bare `iwinfo` (with no interface argument) prints nothing; use LuCI, `uci show wireless`, `iwinfo wlan0 info`, or `/proc/wlan{0,1}/*`.
+   - `iw` (`nl80211`) does not control `wlan0`/`wlan1`, and `libiwinfo`/`luci` are stripped in the 52-package Dumb AP profile; use `uci show wireless`, `rtlmib`, and `/proc/wlan{0,1}/{sta_info,mib_rf}`.
    - Features like WPA3-SAE / 802.11s mesh are not supported by this vendor driver.
-4. **Hardware NAT Is Opt-In by Default:**
-   Software flow offloading (`flow_offloading='1'`) is active by default (~850–880 Mbps). Hardware NAT (`flow_offloading_hw='1'`) is supported via `rtl819x-hwnat` but disabled until explicitly enabled by the user.
+4. **Dumb AP L2 Bridge Mode (No Firewall / HWNAT / DHCP Server):**
+   The canonical 52-package build strips `firewall4`, `nftables`, `dnsmasq`, `odhcpd`, and `rtl819x-hwnat` so all 5 ports act as a Gigabit switch + wireless AP bridged to an upstream router and `tc` TBF QoS (`/usr/sbin/wifi-qos-tbf`) sees all wireless packets. Note: BusyBox `ip` is used (`ip-tiny` omitted); verify `ip link add ... type ifb` on target if using IFB upload shaping.
 5. **Fresh-Install Security Defaults:**
    Default `root` password is blank and default Wi-Fi key is `1234567890`. Always change both immediately after flashing ([`docs/06-network-wifi-hardware-config.md`](06-network-wifi-hardware-config.md)).
 6. **Hardware Revision Specificity:**
@@ -29,7 +29,7 @@
 - **Cause:** `/lib/upgrade/do_stage2` on the currently running firmware is missing execute permissions (`0644` instead of `0755`).
 - **Fix:**
   ```bash
-  ssh root@192.168.1.1 'ls -l /lib/upgrade/do_stage2; chmod 755 /lib/upgrade/do_stage2'
+  ssh root@ap_tenda.local 'ls -l /lib/upgrade/do_stage2; chmod 755 /lib/upgrade/do_stage2'
   ```
   Then re-upload `sysupgrade.bin` and re-run `sysupgrade -v -n /tmp/sysupgrade.bin`. Confirm the newly built rootfs has `-rwxr-xr-x` on `do_stage2` via `unsquashfs -ll`.
 
@@ -39,15 +39,15 @@
 
 ### Symptom: `scp` Fails With `ash: /usr/libexec/sftp-server: not found`
 - **Cause:** Modern OpenSSH `scp` defaults to SFTP, which is omitted to save flash space.
-- **Fix:** Pass `-O` (legacy SCP protocol): `scp -O <file> root@192.168.1.1:/tmp/`.
+- **Fix:** Pass `-O` (legacy SCP protocol): `scp -O <file> root@ap_tenda.local:/tmp/`.
 
 ### Symptom: `REMOTE HOST IDENTIFICATION HAS CHANGED` on SSH After Flashing
 - **Cause:** Dropbear regenerates host keys after `sysupgrade -n` / `firstboot`.
-- **Fix:** `ssh-keygen -R 192.168.1.1`.
+- **Fix:** `ssh-keygen -R ap_tenda.local` (and the DHCP IP if connecting by IP).
 
-### Symptom: No Ethernet Traffic / WAN DHCP Fails After Editing Switch VLANs
-- **Cause:** Switch VLAN IDs were changed away from `9` (LAN) and `8` (WAN).
-- **Fix:** Ensure `switch0` uses VLAN `9` (`0 1 2 3 6t`, FID `0`) for `br-lan` (`eth0.9`) and VLAN `8` (`4 6t`, FID `1`) for `wan` (`eth0.8`).
+### Symptom: No Ethernet Traffic / Upstream DHCP Fails After Editing Switch VLANs
+- **Cause:** Switch VLAN ID was changed away from `9` (LAN) / `8` (WAN). The internal RTL8197F switch drops any frame not tagged VLAN `8` or `9` (`PVCR0=00090008`).
+- **Fix:** In Dumb AP mode, keep all 5 ports + CPU (`0 1 2 3 4 6t`, FID `0`) on `switch0` **VLAN `9`** (`eth0.9` -> `br-lan`). (If reconfiguring as a router, use VLAN `9` `0 1 2 3 6t` FID `0` for LAN and VLAN `8` `4 6t` FID `1` for WAN.)
 
 ### Symptom: `blue:wifi` LED Stays Off Even When `wlan0` Is Up
 - **Cause:** `/etc/init.d/rx23302-led` is disabled or `devmem` failed to re-assert GPIO E1 pinmux.

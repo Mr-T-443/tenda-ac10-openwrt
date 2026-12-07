@@ -78,7 +78,7 @@ Every Tenda AC10 customization compared to `openwrt-ts7022@04eda80` is recorded 
 | `scripts/ac10-full-image.py` | Builds `full.bin` (`kernel` padded with `0xFF` to `0x240000` + checksummed `rootfs`), validating headers & partition bounds. |
 | `scripts/ac10-tftp-image.py` | Builds monolithic single-segment `cs6c` `tftp-factory.bin`, enforcing `ram_end < 0x81000000` and `sum16 == 0`. |
 | `target/linux/rtl819x/base-files/etc/board.d/02_network` | Maps all 5 AC10 switch ports (`0:lan 1:lan 2:lan 3:lan 4:lan 6t@eth0`), `lan` DHCP. |
-| `target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids` | Renumbers VLAN `1` -> `9` (`0 1 2 3 4 6t`, FID `0`), sets `TENDA.lan_mac`, removes `wan`/`wan6`, configures `lan` DHCP (`hostname='tenda-ac10'`) and `lan6` (`dhcpv6`, `reqprefix='no'`). |
+| `target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids` | Renumbers VLAN `1` -> `9` (`0 1 2 3 4 6t`, FID `0`), sets `TENDA.lan_mac`, removes `wan`/`wan6`, configures `lan` DHCP (`hostname='ap_tenda'`) and `lan6` (`dhcpv6`, `reqprefix='no'`). |
 | `target/linux/rtl819x/base-files/etc/uci-defaults/08-wireless-config` | Runs `/sbin/wifi config` after `kmodloader` loads `/proc/wlan0` & `/proc/wlan1`. |
 | `target/linux/rtl819x/base-files/etc/uci-defaults/99-rx23302-leds` | Configures `blue:sys` (`default-on`) and `blue:wifi` (`netdev` on `wlan0`), enables `rx23302-led`. |
 | `target/linux/rtl819x/base-files/usr/sbin/wifi-qos-tbf` | Lightweight per-SSID `tc` TBF + IFB speed-limiting helper (`0755`). |
@@ -99,7 +99,7 @@ Key compiler and feature options chosen for a permanent headless Dumb AP + 5-por
   - `CONFIG_USE_MIPS16=y`, `CONFIG_USE_GC_SECTIONS=y`, `CONFIG_USE_SSTRIP=y`, `CONFIG_SSTRIP_DISCARD_TRAILING_ZEROES=y`
   - `CONFIG_KERNEL_CC_OPTIMIZE_FOR_SIZE=y`, `CONFIG_ZLIB_OPTIMIZE_SPEED=y`, `CONFIG_TARGET_SQUASHFS_BLOCK_SIZE=1024`, `CONFIG_CCACHE=y`
 - **Nuked / Disabled:** `firewall4`, `nftables`, `kmod-nft-*`, `kmod-nf-*`, `libnftnl`, `libmnl`, `dnsmasq`, `odhcpd-ipv6only`, `ppp*`, `luci*`, `uhttpd*`, `rpcd*`, `cgi-io`, `liblucihttp*`, `ucode-mod-html`, `ucode-mod-log`, `libiwinfo*`, `apk-mbedtls`, `ca-bundle`, `libmbedtls`, `zram-swap`, `kmod-zram`, `CONFIG_KERNEL_SWAP`
-- **Retained & Added:** `dropbear`, `swconfig`, `netifd`, `odhcp6c`, `umdns` (`tenda-ac10.local`), `tc-tiny`, `kmod-sched-core`, `kmod-ifb`, `/usr/sbin/wifi-qos-tbf`, `kmod-rtl8192cd`, `wifi-scripts`, `rtlmib`, `mtd`, `fwtool`
+- **Retained & Added:** `dropbear`, `swconfig`, `netifd`, `odhcp6c`, `umdns` (`ap_tenda.local`), `tc-tiny`, `kmod-sched-core`, `kmod-ifb`, `/usr/sbin/wifi-qos-tbf`, `kmod-rtl8192cd`, `wifi-scripts`, `rtlmib`, `mtd`, `fwtool`
 - **Hardware Helpers:** `CONFIG_NVMEM=y`, `CONFIG_KERNEL_DEVMEM=y`, `CONFIG_BUSYBOX_CONFIG_DEVMEM=y` (required by `/etc/init.d/rx23302-led`)
 
 See [`reference/openwrt-rtl819x-rtl8197f-tenda_ac10_vg.manifest`](../reference/openwrt-rtl819x-rtl8197f-tenda_ac10_vg.manifest) for the complete list of all 52 installed packages and exact versions.

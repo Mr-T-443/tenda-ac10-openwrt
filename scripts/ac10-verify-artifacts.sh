@@ -147,6 +147,7 @@ grep -q 'RAMFS_COPY_BIN="/usr/bin/fwtool"' "$R/lib/upgrade/platform.sh" || { ech
 grep -q 'RAMFS_COPY_DATA="/tmp/sysinfo/board_name"' "$R/lib/upgrade/platform.sh" || { echo "FAIL: RAMFS_COPY_DATA missing"; exit 1; }
 grep -q '"0:lan" "1:lan" "2:lan" "3:lan" "4:lan" "6t@eth0"' "$R/etc/board.d/02_network" || { echo "FAIL: 5-port LAN map missing"; exit 1; }
 grep -qF 'TENDA\.lan_mac=' "$R/etc/uci-defaults/06_switch_vlan_ids" || { echo "FAIL: TENDA.lan_mac missing"; exit 1; }
+grep -q "hostname='ap_tenda'" "$R/etc/uci-defaults/06_switch_vlan_ids" || { echo "FAIL: ap_tenda hostname missing"; exit 1; }
 grep -q "reqprefix='no'" "$R/etc/uci-defaults/06_switch_vlan_ids" || { echo "FAIL: lan6 reqprefix=no missing"; exit 1; }
 grep -q 'country=IN; base_ssid=Tenda-AC10' "$R/lib/wifi/rtl8192cd.sh" || { echo "FAIL: country=IN missing"; exit 1; }
 grep -q 'TENDA.wlan0_mac' "$R/lib/netifd/wireless/rtl8192cd.sh" || { echo "FAIL: Wi-Fi MAC parser missing"; exit 1; }

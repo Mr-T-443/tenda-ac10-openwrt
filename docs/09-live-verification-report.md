@@ -1,6 +1,26 @@
-# 09 — Live Hardware Verification Report
+# 09 — Verification Report (Dumb AP Pre-Flash + Live Hardware History)
 
-Captured directly from the Tenda AC10 (`root@192.168.1.1`) on **2026-12-07** after flashing the canonical **Tier 2 lean (headless SSH-only)** image `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-sysupgrade.bin` (`38d002e6878084106bd2eecc3441caa242432175c97ae79b492163c3efe5ad87`) via live `sysupgrade -v -n`.
+---
+
+## Current Canonical Build: 52-Package Dumb AP + 5-Port Gigabit Switch + TBF QoS (`ap_tenda`, `2026-12-08`)
+
+Compiled from `ac10_vg.diffconfig` (`52` packages, `ap_tenda` / `ap_tenda.local`) and verified via `./scripts/ac10-verify-artifacts.sh` (**`ALL PRE-FLASH VERIFICATIONS PASSED`**, `RC=0`). Ready to flash via `sysupgrade -v -n` once the Tenda AC10 is brought back online (run `./scripts/verify-router.sh root@ap_tenda.local` after reboot).
+
+| Verification Check | Verified Result | Status |
+|---|---|---|
+| **`sysupgrade.bin`** | `4,440,333` B (`SHA256: 496822b6df8fddc0d3fc88cde0122065a5b409de214ab3f119e5644e326cf6a9`), valid `fwtool` metadata (`tenda,ac10-vg`) | **PASS** |
+| **`tftp-factory.bin`** | `4,440,066` B (`SHA256: f4d75e314821d0770ef966ada127e5519a0f995758db1f371b5e958a101865d4`), `cs6c` `0x80a00000`/`0x30000`, `sum16=0x0000`, `ram_end=0x80e3bff2 < 0x81000000` | **PASS** |
+| **`kernel.bin` (`mtd1`)** | `1,979,426` B (`370 KiB` free in `2.25 MiB` `mtd1`), `sum16=0x0000` | **PASS** |
+| **`rootfs.bin` (`mtd2`)** | `2,080,770` B (`1,615 KiB` free in `3.56 MiB` `mtd2`, `~44%` free), `hsqs` magic, `sum16=0x0000` | **PASS** |
+| **Decompiled DTB** | All 18 checks passed (`128 MB` RAM, `115200` UART, 8 MB MTD map, `blue:sys`/`blue:wifi` LEDs, `reset` button, `RTL8367RB-VB` SMI GPIOs & RGMII 1000M) | **PASS** |
+| **SquashFS Contents** | `02_network` (`0:lan..4:lan 6t@eth0`), `06_switch_vlan_ids` (`TENDA.lan_mac`, `hostname='ap_tenda'`, `reqprefix='no'`), `umdns`, `/sbin/tc` -> `/usr/libexec/tc-tiny`, `/usr/sbin/wifi-qos-tbf` (`0755`), `ifb`/`sch_tbf`/`sch_ingress`/`act_mirred`/`cls_u32` kmods, `do_stage2` (`0755`), `RAMFS_COPY_*` | **PASS** |
+| **Trimmed Binaries** | Zero `fw4`, `nft`, `dnsmasq`, `odhcpd`, `rtl819x-hwnat`, `05_enable_flow_offloading`, `luci`, `uhttpd`, `rpcd`, `pppd`, `apk`, `libmbedtls`, `libiwinfo` | **PASS** |
+
+---
+
+## Live Hardware Verification Baseline (Tier 2 Lean Router Build, `2026-12-07`)
+
+Captured directly from the Tenda AC10 (`root@192.168.1.1`) on **2026-12-07** after flashing the earlier **Tier 2 lean (headless SSH-only)** image `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-sysupgrade.bin` (`38d002e6878084106bd2eecc3441caa242432175c97ae79b492163c3efe5ad87`) via live `sysupgrade -v -n`.
 
 ---
 
