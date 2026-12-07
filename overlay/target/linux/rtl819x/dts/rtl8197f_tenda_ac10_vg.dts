@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Tenda AC10 (RTL8197F-VG, 128MB DDR2, 8MB BH25Q64 SPI NOR, RTL8367RB-VB 0x6367-0020, RTL8812FE)
+ * Adapted from transerv_ts7022 with hardware-verified SMI, LED, and Reset button GPIOs.
+ */
+
+/dts-v1/;
+
+#include "RTL8197FVG.dtsi"
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+
+/ {
+	compatible = "tenda,ac10-vg", "realtek,rtl8197f-soc";
+	model = "Tenda AC10 (RTL8197F-VG)";
+
+	aliases {
+		led-boot = &sys_led;
+		led-failsafe = &sys_led;
+		led-running = &sys_led;
+		led-upgrade = &sys_led;
+	};
+
+	memory {
+		device_type = "memory";
+		reg = <0x0 0x8000000>;
+	};
+
+	chosen {
+		bootargs = "console=ttyS0,115200";
+	};
+};
+
+&ethernet {
+	status = "okay";
+};
+
+&spi0 {
+	status = "okay";
+
+	flash@0 {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+
+		spi-max-frequency = <15000000>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "boot";
+				reg = <0x000000 0x030000>;
+				read-only;
+			};
+
+			partition@30000 {
+				label = "kernel";
+				reg = <0x030000 0x240000>;
+			};
+
+			partition@270000 {
+				label = "rootfs";
+				reg = <0x270000 0x390000>;
+			};
+
+			partition@600000 {
+				label = "rootfs_data";
+				reg = <0x600000 0x200000>;
+			};
+		};
+	};
+};
+
+&gpio0 {
+	status = "okay";
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+/ {
+	leds {
+		compatible = "gpio-leds";
+
+		sys_led: sys {
+			label = "blue:sys";
+			gpios = <&gpio1 3 GPIO_ACTIVE_LOW>;	/* GPIO 35, E3 (verified from AC10 bootcode) */
+			default-state = "on";
+		};
+
+		wifi_led: wifi {
+			label = "blue:wifi";
+			gpios = <&gpio1 1 GPIO_ACTIVE_LOW>;	/* GPIO 33, E1 */
+			default-state = "off";
+		};
+	};
+
+	keys {
+		compatible = "gpio-keys-polled";
+		poll-interval = <20>;
+
+		reset {
+			label = "reset";
+			gpios = <&gpio1 4 GPIO_ACTIVE_LOW>;	/* GPIO 36, E4 (verified from AC10 bootcode) */
+			linux,code = <KEY_RESTART>;
+			debounce-interval = <60>;
+		};
+	};
+
+	switch0: switch {
+		compatible = "realtek,rtl8367b";
+		/* Verified on live Tenda AC10 hardware via /dev/mem SMI scan: SCK=GPIO56(H0), SDA=GPIO55(G7), RST=GPIO58(H2) -> RTL8367RB-VB (0x6367/0x0020) */
+		sck-gpios = <&gpio1 24 GPIO_ACTIVE_HIGH>;
+		sda-gpios = <&gpio1 23 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio1 26 GPIO_ACTIVE_LOW>;
+		realtek,cpu-port = <6>;
+		realtek,extif = <6 0 5 1 1 1 1 1 1 2>;
+	};
+};

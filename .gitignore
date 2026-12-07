@@ -1,0 +1,11 @@
+build-ac10/
+openwrt-ts7022/
+dl/
+.ccache/
+*.bin
+*.log
+*.pid
+*.rc
+__pycache__/
+*.pyc
+.DS_Store

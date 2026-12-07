@@ -1,0 +1,66 @@
+From: Tenda AC10 (RTL8197F-VG) port
+Subject: [PATCH] mtd: spi-nor: add Bohong/Boya BH25Q64 (0x684017) with SPI_NOR_SKIP_SFDP
+
+Bohong BH25Q64 / Boya BY25Q64 (JEDEC ID 0x684017, 8MB, uniform 4KB/64KB erase)
+is installed on Tenda AC10 (RTL8197F-VG). Realtek's spi-sheipa controller does
+not support SFDP reads (cmd 0x5A) and hangs the kernel if SFDP probing runs,
+so declare static geometry with SPI_NOR_SKIP_SFDP.
+
+diff -ruN linux-6.18.66.orig/drivers/mtd/spi-nor/boya.c linux-6.18.66/drivers/mtd/spi-nor/boya.c
+--- a/drivers/mtd/spi-nor/boya.c	1970-01-01 05:30:00.000000000 +0530
++++ b/drivers/mtd/spi-nor/boya.c	2026-12-07 13:39:14.693556473 +0530
+@@ -0,0 +1,21 @@
++// SPDX-License-Identifier: GPL-2.0
++#include <linux/mtd/spi-nor.h>
++
++#include "core.h"
++
++static const struct flash_info boya_parts[] = {
++	/* Bohong / Boya Microelectronics */
++	{
++		.id = SNOR_ID(0x68, 0x40, 0x17),
++		.name = "bh25q64",
++		.size = SZ_8M,
++		.no_sfdp_flags = SPI_NOR_SKIP_SFDP | SECT_4K |
++				 SPI_NOR_DUAL_READ | SPI_NOR_QUAD_READ,
++	},
++};
++
++const struct spi_nor_manufacturer spi_nor_boya = {
++	.name = "boya",
++	.parts = boya_parts,
++	.nparts = ARRAY_SIZE(boya_parts),
++};
+diff -ruN linux-6.18.66.orig/drivers/mtd/spi-nor/core.c linux-6.18.66/drivers/mtd/spi-nor/core.c
+--- a/drivers/mtd/spi-nor/core.c	2026-12-07 13:39:14.606784787 +0530
++++ b/drivers/mtd/spi-nor/core.c	2026-12-07 13:39:14.696785886 +0530
+@@ -1964,6 +1964,7 @@
+ 	&spi_nor_winbond,
+ 	&spi_nor_xmc,
+ 	&spi_nor_xtx,
++	&spi_nor_boya,
+ };
+ 
+ static const struct flash_info spi_nor_generic_flash = {
+diff -ruN linux-6.18.66.orig/drivers/mtd/spi-nor/core.h linux-6.18.66/drivers/mtd/spi-nor/core.h
+--- a/drivers/mtd/spi-nor/core.h	2026-12-07 13:39:14.607208015 +0530
++++ b/drivers/mtd/spi-nor/core.h	2026-12-07 13:39:14.697343629 +0530
+@@ -605,6 +605,7 @@
+ extern const struct spi_nor_manufacturer spi_nor_winbond;
+ extern const struct spi_nor_manufacturer spi_nor_xmc;
+ extern const struct spi_nor_manufacturer spi_nor_xtx;
++extern const struct spi_nor_manufacturer spi_nor_boya;
+ 
+ extern const struct attribute_group *spi_nor_sysfs_groups[];
+ 
+diff -ruN linux-6.18.66.orig/drivers/mtd/spi-nor/Makefile linux-6.18.66/drivers/mtd/spi-nor/Makefile
+--- a/drivers/mtd/spi-nor/Makefile	2026-12-07 13:39:14.605837465 +0530
++++ b/drivers/mtd/spi-nor/Makefile	2026-12-07 13:39:14.693343401 +0530
+@@ -15,6 +15,7 @@
+ spi-nor-objs			+= winbond.o
+ spi-nor-objs			+= xmc.o
+ spi-nor-objs			+= xtx.o
++spi-nor-objs			+= boya.o
+ spi-nor-$(CONFIG_DEBUG_FS)	+= debugfs.o
+ obj-$(CONFIG_MTD_SPI_NOR)	+= spi-nor.o
+ 

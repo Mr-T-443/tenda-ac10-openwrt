@@ -1,0 +1,299 @@
+diff --git a/openwrt/package/base-files/files/lib/upgrade/do_stage2 b/openwrt/package/base-files/files/lib/upgrade/do_stage2
+old mode 100644
+new mode 100755
+diff --git a/openwrt/target/linux/rtl819x/base-files/etc/board.d/02_network b/openwrt/target/linux/rtl819x/base-files/etc/board.d/02_network
+index 2143648..fe769bd 100755
+--- a/openwrt/target/linux/rtl819x/base-files/etc/board.d/02_network
++++ b/openwrt/target/linux/rtl819x/base-files/etc/board.d/02_network
+@@ -23,8 +23,17 @@ board_config_update
+ # на стенде 192.168.0.1 занят вышестоящим устройством (MAC e4:26:86:77:39:8e,
+ # отвечает по HTTP), и WAN получает от него DHCP в той же подсети — LAN
+ # в 192.168.0.0/24 дал бы два адреса на один маршрут.
+-ucidef_add_switch "switch0" \
+-	"1:lan" "2:lan" "3:lan" "4:lan" "0:wan" "6t@eth0"
++case "$(board_name)" in
++tenda,ac10-vg)
++	# Tenda AC10 (RTL8367RB-VB): ports 0..3 = LAN (pbmp 0xef), port 4 = WAN (pbmp 0xf0), port 6 = CPU RGMII
++	ucidef_add_switch "switch0" \
++		"0:lan" "1:lan" "2:lan" "3:lan" "4:wan" "6t@eth0"
++	;;
++*)
++	ucidef_add_switch "switch0" \
++		"1:lan" "2:lan" "3:lan" "4:lan" "0:wan" "6t@eth0"
++	;;
++esac
+ ucidef_set_interface "wan" protocol "dhcp"
+ ucidef_set_interface "lan" protocol "static" ipaddr "192.168.1.1" netmask "255.255.255.0"
+ 
+diff --git a/openwrt/target/linux/rtl819x/base-files/etc/init.d/rx23302-led b/openwrt/target/linux/rtl819x/base-files/etc/init.d/rx23302-led
+index 0ae9c93..7820b71 100755
+--- a/openwrt/target/linux/rtl819x/base-files/etc/init.d/rx23302-led
++++ b/openwrt/target/linux/rtl819x/base-files/etc/init.d/rx23302-led
+@@ -17,7 +17,7 @@ start() {
+ 	local v
+ 
+ 	case "$(board_name)" in
+-	electra,rx23302|transerv,ts7022) ;;
++	electra,rx23302|transerv,ts7022|tenda,ac10-vg) ;;
+ 	*) return 0 ;;
+ 	esac
+ 
+diff --git a/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/05_enable_flow_offloading b/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/05_enable_flow_offloading
+index b36fcb8..91f253e 100755
+--- a/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/05_enable_flow_offloading
++++ b/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/05_enable_flow_offloading
+@@ -18,7 +18,7 @@
+ . /lib/functions.sh
+ 
+ case "$(board_name)" in
+-	electra,rx23302|transerv,ts7022) ;;
++	electra,rx23302|transerv,ts7022|tenda,ac10-vg) ;;
+ 	*) exit 0 ;;
+ esac
+ 
+diff --git a/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids b/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids
+index 41e4cdd..19e13d2 100755
+--- a/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids
++++ b/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids
+@@ -17,7 +17,7 @@
+ . /lib/functions.sh
+ 
+ case "$(board_name)" in
+-	electra,rx23302|transerv,ts7022) ;;
++	electra,rx23302|transerv,ts7022|tenda,ac10-vg) ;;
+ 	*) exit 0 ;;
+ esac
+ 
+@@ -45,6 +45,30 @@ for sec in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)=device$/\1/p")
+ done
+ uci set network.wan.device='eth0.8'
+ [ -n "$(uci -q get network.wan6)" ] && uci set network.wan6.device='eth0.8'
++
++if [ "$(board_name)" = "tenda,ac10-vg" ]; then
++	. /lib/functions/system.sh
++	mtd=$(grep -m1 '"boot"' /proc/mtd | cut -d: -f1)
++	if [ -n "$mtd" ]; then
++		lan_mac=$(dd if="/dev/$mtd" bs=4096 skip=32 count=4 2>/dev/null | tr '\0' '\n' |
++			sed -n 's/^TENDA\.lan_mac=//p' | head -n1 | tr 'A-F' 'a-f')
++		case "$lan_mac" in
++			[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f])
++				wan_mac=$(macaddr_add "$lan_mac" 4)
++				uci set network.dev_eth0=device
++				uci set network.dev_eth0.name='eth0'
++				uci set network.dev_eth0.macaddr="$lan_mac"
++				for sec in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)=device$/\1/p"); do
++					[ "$(uci -q get network."$sec".name)" = "br-lan" ] || continue
++					uci set network."$sec".macaddr="$lan_mac"
++				done
++				uci set network.dev_wan=device
++				uci set network.dev_wan.name='eth0.8'
++				uci set network.dev_wan.macaddr="$wan_mac"
++				;;
++		esac
++	fi
++fi
+ uci commit network
+ 
+ exit 0
+diff --git a/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/08-wireless-config b/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/08-wireless-config
+index 708dd32..64472b5 100755
+--- a/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/08-wireless-config
++++ b/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/08-wireless-config
+@@ -17,7 +17,7 @@
+ . /lib/functions.sh
+ 
+ case "$(board_name)" in
+-	electra,rx23302|transerv,ts7022) ;;
++	electra,rx23302|transerv,ts7022|tenda,ac10-vg) ;;
+ 	*) exit 0 ;;
+ esac
+ 
+diff --git a/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/99-rx23302-leds b/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/99-rx23302-leds
+index af845da..d2b609f 100755
+--- a/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/99-rx23302-leds
++++ b/openwrt/target/linux/rtl819x/base-files/etc/uci-defaults/99-rx23302-leds
+@@ -39,6 +39,21 @@ set system.wps_led.name='WPS'
+ set system.wps_led.sysfs='green:wps'
+ set system.wps_led.trigger='none'
+ commit system
++EOF
++		;;
++	tenda,ac10-vg)
++		uci -q batch <<'EOF'
++set system.sys_led=led
++set system.sys_led.name='System'
++set system.sys_led.sysfs='blue:sys'
++set system.sys_led.trigger='default-on'
++set system.wifi24_led=led
++set system.wifi24_led.name='WiFi'
++set system.wifi24_led.sysfs='blue:wifi'
++set system.wifi24_led.trigger='netdev'
++set system.wifi24_led.dev='wlan0'
++set system.wifi24_led.mode='link tx rx'
++commit system
+ EOF
+ 		;;
+ esac
+diff --git a/openwrt/target/linux/rtl819x/base-files/lib/netifd/wireless/rtl8192cd.sh b/openwrt/target/linux/rtl819x/base-files/lib/netifd/wireless/rtl8192cd.sh
+index 6b39088..cdebed5 100755
+--- a/openwrt/target/linux/rtl819x/base-files/lib/netifd/wireless/rtl8192cd.sh
++++ b/openwrt/target/linux/rtl819x/base-files/lib/netifd/wireless/rtl8192cd.sh
+@@ -90,6 +90,7 @@ rtl_regdomain() {
+ 		JP)       echo 6 ;;
+ 		FR)       echo 4 ;;
+ 		IL)       echo 7 ;;
++		IN)       echo 3 ;;
+ 		CN)       echo 11 ;;
+ 		*)        echo 12 ;;
+ 	esac
+@@ -153,17 +154,35 @@ rtl_ack_timeout() {
+ 
+ # Заводской MAC радио из блока hwsetting (подпись H601) внутри раздела boot.
+ rtl_factory_mac() {
+-	local ifname="$1" mtd off
+-	case "$ifname" in
+-		wlan0) off=$((0x20013)) ;;
+-		wlan1) off=$((0x209d6)) ;;
+-		*) return 1 ;;
+-	esac
++	local ifname="$1" mtd off key mac
+ 	mtd=$(grep -m1 '"boot"' /proc/mtd | cut -d: -f1)
+ 	[ -n "$mtd" ] || return 1
+-	[ "$(dd if="/dev/$mtd" bs=1 skip=$((0x20000)) count=4 2>/dev/null)" = "H601" ] || return 1
+-	dd if="/dev/$mtd" bs=1 skip="$off" count=6 2>/dev/null |
+-		hexdump -v -e '5/1 "%02x:" 1/1 "%02x"'
++	if [ "$(dd if="/dev/$mtd" bs=1 skip=$((0x20000)) count=4 2>/dev/null)" = "H601" ]; then
++		case "$ifname" in
++			wlan0) off=$((0x20013)) ;;
++			wlan1) off=$((0x209d6)) ;;
++			*) return 1 ;;
++		esac
++		dd if="/dev/$mtd" bs=1 skip="$off" count=6 2>/dev/null |
++			hexdump -v -e '5/1 "%02x:" 1/1 "%02x"'
++		return 0
++	fi
++	# Tenda AC10 stores ASCII KEY=VALUE factory config at boot+0x20000:
++	# TENDA.wlan0_mac = 5G (HW_WLAN0_*), TENDA.wlan1_mac = 2.4G (HW_WLAN1_*).
++	if grep -qE 'phyBandSelect: *2' "/proc/$ifname/mib_rf" 2>/dev/null; then
++		key="TENDA.wlan0_mac"
++	else
++		key="TENDA.wlan1_mac"
++	fi
++	mac=$(dd if="/dev/$mtd" bs=4096 skip=32 count=4 2>/dev/null | tr '\0' '\n' |
++		sed -n "s/^${key}=//p" | head -n1 | tr 'A-F' 'a-f')
++	case "$mac" in
++		[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f])
++			echo "$mac"
++			return 0
++			;;
++	esac
++	return 1
+ }
+ 
+ # Адрес для VAP: базовый адрес радио + локальный бит, номер VAP - в пятый октет
+diff --git a/openwrt/target/linux/rtl819x/base-files/lib/upgrade/platform.sh b/openwrt/target/linux/rtl819x/base-files/lib/upgrade/platform.sh
+index d76f31d..b431b38 100644
+--- a/openwrt/target/linux/rtl819x/base-files/lib/upgrade/platform.sh
++++ b/openwrt/target/linux/rtl819x/base-files/lib/upgrade/platform.sh
+@@ -38,6 +38,8 @@
+ # layout at all: 0x600000..0x1000000 belongs to rootfs_data.
+ 
+ REQUIRE_IMAGE_METADATA=1
++RAMFS_COPY_BIN="/usr/bin/fwtool"
++RAMFS_COPY_DATA="/tmp/sysinfo/board_name"
+ 
+ # Переменные платы: KERNEL_SIZE, ROOTFS_SIZE, MAGIC (первые 4 байта образа),
+ # SIG (та же сигнатура текстом) и MODEL (имя профиля для сообщений).
+@@ -57,6 +59,13 @@ platform_vars() {
+ 		SIG="KM70"
+ 		MODEL="transerv_ts7022"
+ 		;;
++	tenda,ac10-vg)
++		KERNEL_SIZE=$((0x240000))
++		ROOTFS_SIZE=$((0x390000))
++		MAGIC="63733663"
++		SIG="cs6c"
++		MODEL="tenda_ac10_vg"
++		;;
+ 	*)
+ 		return 1
+ 		;;
+diff --git a/openwrt/target/linux/rtl819x/base-files/lib/wifi/rtl8192cd.sh b/openwrt/target/linux/rtl819x/base-files/lib/wifi/rtl8192cd.sh
+index e9313b3..dca0a37 100755
+--- a/openwrt/target/linux/rtl819x/base-files/lib/wifi/rtl8192cd.sh
++++ b/openwrt/target/linux/rtl819x/base-files/lib/wifi/rtl8192cd.sh
+@@ -39,11 +39,15 @@ detect_rtl8192cd() {
+ 		config_foreach rtl8192cd_check_device wifi-device "$dev"
+ 		[ "$known" = 1 ] && continue
+ 
++		local country=RU base_ssid=TS-7022
++		case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
++			tenda,ac10-vg) country=IN; base_ssid=Tenda-AC10 ;;
++		esac
+ 		devidx="${dev#wlan}"
+ 		if rtl8192cd_is_5g "$dev"; then
+-			band=5g; channel=36; htmode=VHT80; ssid=TS-7022-5G
++			band=5g; channel=36; htmode=VHT80; ssid="${base_ssid}-5G"
+ 		else
+-			band=2g; channel=1; htmode=HT20; ssid=TS-7022
++			band=2g; channel=1; htmode=HT20; ssid="${base_ssid}"
+ 		fi
+ 
+ 		uci -q batch <<-EOF
+@@ -53,7 +57,7 @@ detect_rtl8192cd() {
+ 			set wireless.radio${devidx}.band=${band}
+ 			set wireless.radio${devidx}.channel=${channel}
+ 			set wireless.radio${devidx}.htmode=${htmode}
+-			set wireless.radio${devidx}.country=RU
++			set wireless.radio${devidx}.country=${country}
+ 			set wireless.radio${devidx}.disabled=0
+ 			set wireless.default_radio${devidx}=wifi-iface
+ 			set wireless.default_radio${devidx}.device=radio${devidx}
+diff --git a/openwrt/target/linux/rtl819x/image/Makefile b/openwrt/target/linux/rtl819x/image/Makefile
+index 181d397..b359c27 100644
+--- a/openwrt/target/linux/rtl819x/image/Makefile
++++ b/openwrt/target/linux/rtl819x/image/Makefile
+@@ -104,6 +104,16 @@ define Build/ts7022-tftp
+ 	rm -f $@.full
+ endef
+ 
++define Build/ac10-full
++	$(TOPDIR)/scripts/ac10-full-image.py $(IMAGE_KERNEL) $(IMAGE_ROOTFS) $@
++endef
++
++define Build/ac10-tftp
++	$(TOPDIR)/scripts/ac10-full-image.py $(IMAGE_KERNEL) $(IMAGE_ROOTFS) $@.full
++	$(TOPDIR)/scripts/ac10-tftp-image.py $@.full $@
++	rm -f $@.full
++endef
++
+ define Build/append-fake-rootfs
+ 	$(call Build/cvimg, \
+ 		-a $(BLOCKSIZE) \
+diff --git a/openwrt/target/linux/rtl819x/image/rtl8197f.mk b/openwrt/target/linux/rtl819x/image/rtl8197f.mk
+index 1d83eb6..55af322 100644
+--- a/openwrt/target/linux/rtl819x/image/rtl8197f.mk
++++ b/openwrt/target/linux/rtl819x/image/rtl8197f.mk
+@@ -43,3 +43,22 @@ define Device/transerv_ts7022
+   IMAGE/tftp-factory.bin := ts7022-tftp
+ endef
+ TARGET_DEVICES += transerv_ts7022
++
++define Device/tenda_ac10_vg
++  SOC := rtl8197f
++  DEVICE_VENDOR := Tenda
++  DEVICE_MODEL := AC10 (RTL8197F-VG)
++  SUPPORTED_DEVICES := tenda,ac10-vg
++  IMAGE_SIZE := 5952k
++  CMDLINE := console=ttyS0,115200
++  CVIMG_KERNEL_BURN_ADDR := 0x30000
++  CVIMG_LOADER_START_ADDR := 0x80A00000
++  CVIMG_CUSTOM_SIGNATURE := cs6c
++  IMAGES := sysupgrade.bin kernel.bin rootfs.bin full.bin tftp-factory.bin
++  IMAGE/sysupgrade.bin := ac10-full | append-metadata
++  IMAGE/kernel.bin := append-kernel
++  IMAGE/rootfs.bin := append-rootfs | rootfs-chksum
++  IMAGE/full.bin := ac10-full
++  IMAGE/tftp-factory.bin := ac10-tftp
++endef
++TARGET_DEVICES += tenda_ac10_vg
