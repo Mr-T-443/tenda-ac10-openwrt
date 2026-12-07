@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-# Comprehensive pre-flash verification for Tenda AC10 (RTL8197F-VG) build artifacts
+# Comprehensive pre-flash verification for Tenda AC10 (RTL8197F-VG) Dumb AP build artifacts
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -34,7 +34,6 @@ for suf in required:
     sha = hashlib.sha256(d).hexdigest()
     print(f"  {suf:18s} {len(d):>9d} bytes  SHA256={sha}")
 
-# Verify kernel.bin
 kd = open(os.path.join(out_dir, f"{prefix}-kernel.bin"), "rb").read()
 sig, load, burn, klen = struct.unpack(">4sIII", kd[:16])
 assert sig == b"cs6c" and load == LOAD_ADDR and burn == BURN_ADDR
@@ -42,14 +41,12 @@ assert len(kd) <= KERNEL_PART, f"kernel overflow: {len(kd)} > {KERNEL_PART}"
 assert sum16(kd[16:16+klen]) == 0, "kernel sum16 != 0"
 print(f"  [PASS] kernel.bin: cs6c load={load:#x} burn={burn:#x} sum16=0x0000 free={KERNEL_PART-len(kd)} B ({(KERNEL_PART-len(kd))//1024} KiB)")
 
-# Verify rootfs.bin
 rd = open(os.path.join(out_dir, f"{prefix}-rootfs.bin"), "rb").read()
 assert rd[:4] in (b"hsqs", b"sqsh"), f"bad rootfs magic: {rd[:4]!r}"
 assert len(rd) <= ROOTFS_PART, f"rootfs overflow: {len(rd)} > {ROOTFS_PART}"
 assert sum16(rd) == 0, "rootfs sum16 != 0"
 print(f"  [PASS] rootfs.bin: magic={rd[:4].decode()} sum16=0x0000 free={ROOTFS_PART-len(rd)} B ({(ROOTFS_PART-len(rd))//1024} KiB)")
 
-# Verify full.bin
 fd = open(os.path.join(out_dir, f"{prefix}-full.bin"), "rb").read()
 assert len(fd) <= FULL_MAX, f"full.bin overflow: {len(fd)} > {FULL_MAX}"
 assert fd[:len(kd)] == kd
@@ -57,7 +54,6 @@ assert fd[KERNEL_PART:KERNEL_PART+4] in (b"hsqs", b"sqsh")
 assert fd[KERNEL_PART:] == rd
 print(f"  [PASS] full.bin: size={len(fd)} <= {FULL_MAX} (free={FULL_MAX-len(fd)} B), rootfs@0x240000 exact match")
 
-# Verify tftp-factory.bin
 td = open(os.path.join(out_dir, f"{prefix}-tftp-factory.bin"), "rb").read()
 tsig, tload, tburn, tlen = struct.unpack(">4sIII", td[:16])
 assert tsig == b"cs6c" and tload == LOAD_ADDR and tburn == BURN_ADDR
@@ -80,7 +76,8 @@ echo "  [PASS] fwtool metadata valid and contains tenda,ac10-vg"
 echo "=== 3. Decompile & Audit Compiled DTB ==="
 test -f "$DTB" || { echo "FAIL: DTB not found at $DTB"; exit 1; }
 DTS_TMP="$(mktemp)"
-trap 'rm -f "$DTS_TMP" "$SQ_TMP_DIR"' EXIT
+SQ_TMP_DIR=""
+trap 'rm -rf "$DTS_TMP" "$SQ_TMP_DIR"' EXIT
 dtc -I dtb -O dts -o "$DTS_TMP" "$DTB" 2>/dev/null
 python3 - "$DTS_TMP" <<'PY'
 import re, sys
@@ -110,15 +107,13 @@ for desc, pat in checks:
     print(f"  [PASS] DTB: {desc}")
 PY
 
-echo "=== 4. Inspect Built SquashFS Contents & Permissions ==="
+echo "=== 4. Inspect Built SquashFS Contents, Dumb AP Config & Trimmed Binaries ==="
 SQ_TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$DTS_TMP" "$SQ_TMP_DIR"' EXIT
 fakeroot unsquashfs -q -d "$SQ_TMP_DIR/root" "$OUT_DIR/${PREFIX}-rootfs.bin"
 R="$SQ_TMP_DIR/root"
 
 for f in \
   etc/board.d/02_network \
-  etc/uci-defaults/05_enable_flow_offloading \
   etc/uci-defaults/06_switch_vlan_ids \
   etc/uci-defaults/08-wireless-config \
   etc/uci-defaults/99-rx23302-leds \
@@ -128,27 +123,57 @@ for f in \
   lib/netifd/wireless/rtl8192cd.sh \
   lib/upgrade/platform.sh \
   lib/upgrade/stage2 \
-  lib/upgrade/do_stage2; do
+  lib/upgrade/do_stage2 \
+  usr/sbin/umdns \
+  usr/libexec/tc-tiny \
+  usr/sbin/wifi-qos-tbf; do
   test -f "$R/$f" || { echo "FAIL: Missing in SquashFS: $f"; exit 1; }
 done
 
-test -x "$R/lib/upgrade/do_stage2" || { echo "FAIL: /lib/upgrade/do_stage2 is NOT executable in SquashFS"; exit 1; }
-test -x "$R/lib/upgrade/stage2" || { echo "FAIL: /lib/upgrade/stage2 is NOT executable in SquashFS"; exit 1; }
-grep -q 'RAMFS_COPY_BIN="/usr/bin/fwtool"' "$R/lib/upgrade/platform.sh" || { echo "FAIL: RAMFS_COPY_BIN missing in SquashFS platform.sh"; exit 1; }
-grep -q 'RAMFS_COPY_DATA="/tmp/sysinfo/board_name"' "$R/lib/upgrade/platform.sh" || { echo "FAIL: RAMFS_COPY_DATA missing in SquashFS platform.sh"; exit 1; }
-grep -qF 'TENDA\.lan_mac=' "$R/etc/uci-defaults/06_switch_vlan_ids" || { echo "FAIL: TENDA.lan_mac missing in SquashFS"; exit 1; }
-grep -q 'country=IN; base_ssid=Tenda-AC10' "$R/lib/wifi/rtl8192cd.sh" || { echo "FAIL: country=IN missing in SquashFS"; exit 1; }
-grep -q 'TENDA.wlan0_mac' "$R/lib/netifd/wireless/rtl8192cd.sh" || { echo "FAIL: Wi-Fi MAC parser missing in SquashFS"; exit 1; }
-grep -q '0xB8000844' "$R/etc/init.d/rx23302-led" || { echo "FAIL: E1 pinmux fix missing in SquashFS"; exit 1; }
-grep -q '"0:lan" "1:lan" "2:lan" "3:lan" "4:wan" "6t@eth0"' "$R/etc/board.d/02_network" || { echo "FAIL: AC10 switch map missing in SquashFS"; exit 1; }
-test ! -f "$R/usr/share/luci/menu.d/luci-app-package-manager.json" || { echo "FAIL: luci-app-package-manager still present"; exit 1; }
-for trimmed in usr/bin/apk usr/sbin/uhttpd sbin/rpcd usr/sbin/pppd usr/lib/libmbedtls.so usr/lib/libiwinfo.so usr/lib/ucode/html.so; do
-  if [ -e "$R/$trimmed" ] || ls "$R/${trimmed}"* >/dev/null 2>&1; then
-    echo "FAIL: Trimmed Tier 1/2 artifact still present: $trimmed"
+test -L "$R/sbin/tc" && [ "$(readlink "$R/sbin/tc")" = "/usr/libexec/tc-tiny" ] || { echo "FAIL: /sbin/tc symlink missing or wrong target"; exit 1; }
+test -x "$R/usr/libexec/tc-tiny" || { echo "FAIL: /usr/libexec/tc-tiny is NOT executable"; exit 1; }
+
+test -x "$R/lib/upgrade/do_stage2" || { echo "FAIL: /lib/upgrade/do_stage2 is NOT executable"; exit 1; }
+test -x "$R/lib/upgrade/stage2" || { echo "FAIL: /lib/upgrade/stage2 is NOT executable"; exit 1; }
+test -x "$R/usr/sbin/wifi-qos-tbf" || { echo "FAIL: /usr/sbin/wifi-qos-tbf is NOT executable"; exit 1; }
+
+# Verify TBF + IFB kernel modules present
+for ko in ifb.ko sch_tbf.ko sch_ingress.ko act_mirred.ko cls_u32.ko; do
+  find "$R/lib/modules" -name "$ko" | grep -q . || { echo "FAIL: Missing kernel module in SquashFS: $ko"; exit 1; }
+done
+
+# Verify AC10 Dumb AP fixes inside SquashFS
+grep -q 'RAMFS_COPY_BIN="/usr/bin/fwtool"' "$R/lib/upgrade/platform.sh" || { echo "FAIL: RAMFS_COPY_BIN missing"; exit 1; }
+grep -q 'RAMFS_COPY_DATA="/tmp/sysinfo/board_name"' "$R/lib/upgrade/platform.sh" || { echo "FAIL: RAMFS_COPY_DATA missing"; exit 1; }
+grep -q '"0:lan" "1:lan" "2:lan" "3:lan" "4:lan" "6t@eth0"' "$R/etc/board.d/02_network" || { echo "FAIL: 5-port LAN map missing"; exit 1; }
+grep -qF 'TENDA\.lan_mac=' "$R/etc/uci-defaults/06_switch_vlan_ids" || { echo "FAIL: TENDA.lan_mac missing"; exit 1; }
+grep -q "reqprefix='no'" "$R/etc/uci-defaults/06_switch_vlan_ids" || { echo "FAIL: lan6 reqprefix=no missing"; exit 1; }
+grep -q 'country=IN; base_ssid=Tenda-AC10' "$R/lib/wifi/rtl8192cd.sh" || { echo "FAIL: country=IN missing"; exit 1; }
+grep -q 'TENDA.wlan0_mac' "$R/lib/netifd/wireless/rtl8192cd.sh" || { echo "FAIL: Wi-Fi MAC parser missing"; exit 1; }
+grep -q '0xB8000844' "$R/etc/init.d/rx23302-led" || { echo "FAIL: E1 pinmux fix missing"; exit 1; }
+
+# Verify router/firewall/DNS/DHCP-server/Tier1/Tier2 binaries & scripts are absent
+for absent in \
+  etc/uci-defaults/05_enable_flow_offloading \
+  etc/init.d/rtl819x-hwnat \
+  etc/init.d/rtl819x-hwnat-gate \
+  sbin/fw4 \
+  usr/sbin/nft \
+  usr/sbin/dnsmasq \
+  usr/sbin/odhcpd \
+  usr/bin/apk \
+  usr/sbin/uhttpd \
+  sbin/rpcd \
+  usr/sbin/pppd \
+  usr/lib/libmbedtls.so \
+  usr/lib/libiwinfo.so \
+  usr/lib/ucode/html.so; do
+  if [ -e "$R/$absent" ] || ls "$R/${absent}"* >/dev/null 2>&1; then
+    echo "FAIL: Forbidden router/trimmed artifact still present: $absent"
     exit 1
   fi
 done
 test ! -d "$R/usr/lib/lua/luci" && test ! -d "$R/www/luci-static" || { echo "FAIL: LuCI assets still present"; exit 1; }
 
-echo "  [PASS] SquashFS: all 12 patched scripts present, do_stage2 is $(stat -c '%a' "$R/lib/upgrade/do_stage2"), all AC10 fixes & Tier 1/2 trims verified inside rootfs!"
+echo "  [PASS] SquashFS: Dumb AP scripts, umdns, tc-tiny, TBF/IFB kmods, wifi-qos-tbf, do_stage2 ($(stat -c '%a' "$R/lib/upgrade/do_stage2")), and all trims verified!"
 echo "=== ALL PRE-FLASH VERIFICATIONS PASSED ==="

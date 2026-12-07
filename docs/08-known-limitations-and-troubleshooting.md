@@ -7,9 +7,9 @@
 1. **No Official Upstream `apk` Target/Kmod Repository:**
    `downloads.openwrt.org` does not build packages for `rtl819x/rtl8197f`. Any additional kernel modules (`kmod-*`) must be selected in `ac10_vg.diffconfig` and compiled into the firmware image.
 2. **8 MB SPI-NOR Flash Budget:**
-   - `kernel` (`mtd1`, 2.25 MiB): `~385 KiB` free (`1,964,258` B used).
-   - `rootfs` (`mtd2`, 3.56 MiB): `1,147 KiB` free (`2,560,002` B used) in the canonical Tier 2 lean headless build (compared to `~116 KiB` free with full LuCI + `zram-swap`).
-   - `rootfs_data` (`mtd3`, 2.00 MiB JFFS2): `~1.9 MiB` free after first boot (`132 KiB` used).
+   - `kernel` (`mtd1`, 2.25 MiB): `~370 KiB` free (`1,979,426` B used, including `sched-core` + `ifb` kmods).
+   - `rootfs` (`mtd2`, 3.56 MiB): `1,615 KiB` free (`2,080,770` B used) in the 52-package Dumb AP + TBF QoS build (compared to `1,147 KiB` in the 67-package Tier 2 router build and `~116 KiB` with full LuCI + `zram-swap`).
+   - `rootfs_data` (`mtd3`, 2.00 MiB JFFS2): `~1.9 MiB` free after first boot (`128–132 KiB` used).
 3. **Proprietary Realtek Wi-Fi Driver (`rtl8192cd` / WEXT):**
    - Uses Realtek's ported `RTK-8192FE-wlan-driver 3.8.0` via WEXT + `rtlmib` instead of upstream `mac80211`/`nl80211`.
    - `iw` (`nl80211`) does not control `wlan0`/`wlan1`, and bare `iwinfo` (with no interface argument) prints nothing; use LuCI, `uci show wireless`, `iwinfo wlan0 info`, or `/proc/wlan{0,1}/*`.

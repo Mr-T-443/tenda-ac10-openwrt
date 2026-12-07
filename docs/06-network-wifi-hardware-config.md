@@ -10,14 +10,13 @@ The Tenda AC10 has **two chained switches**:
 1. **External 5-port Gigabit switch (`RTL8367RB-VB`, `switch0` via `swconfig`):** Physical LAN ports `0–3`, WAN port `4`, connected to the SoC via RGMII on switch port `6`.
 2. **Internal SoC switch (`rtl819x-eth`):** Connects external RGMII (`port 0`) to the CPU (`port 8`) and **only forwards VLAN IDs `9` (LAN) and `8` (WAN)**.
 
-Because `ucidef_add_switch` initially generates VLAN `1` (`eth0.1`) and VLAN `2` (`eth0.2`), `/etc/uci-defaults/06_switch_vlan_ids` automatically renumbers them on first boot:
+Because `ucidef_add_switch` initially generates VLAN `1` (`eth0.1`), `/etc/uci-defaults/06_switch_vlan_ids` automatically configures **Dumb AP + 5-Port Gigabit Switch** mode on first boot:
 
 | Role | Switch VLAN | FID | `switch0` Ports | Linux Interface | Default L3 Config |
 |---|---|---|---|---|---|
-| **LAN** | `9` | `0` | `0 1 2 3 6t` | `eth0.9` -> `br-lan` | Static `192.168.1.1/24` + IPv6 `/60` |
-| **WAN** | `8` | `1` | `4 6t` | `eth0.8` | DHCP (`wan`) + DHCPv6 (`wan6`) |
+| **LAN / Uplink Bridge** | `9` | `0` | `0 1 2 3 4 6t` | `eth0.9` -> `br-lan` | `lan` DHCP (`hostname='tenda-ac10'`) + `lan6` DHCPv6 (`reqprefix='no'`) + `umdns` (`tenda-ac10.local`) |
 
-> **Warning:** Do **not** change LAN/WAN switch VLAN IDs back to `1`/`2` in LuCI or `/etc/config/network`. The internal RTL8197F switch drops any frames not tagged with VLAN `8` or `9` (`PVCR0=00090008`). Keep `fid='1'` on VLAN `8` so WAN and LAN FDB tables stay isolated.
+> **Warning:** Do **not** change switch VLAN `9` back to `1`. The internal RTL8197F switch drops frames not tagged with VLAN `8` or `9` (`PVCR0=00090008`). All 5 physical RJ45 ports (`0..4`) are bridged together on `br-lan` (`wan`/`wan6` are removed).
 
 ### Inspecting Live Switch Status
 ```bash
@@ -30,7 +29,7 @@ swconfig dev switch0 show | grep -E 'Port |pvid:|link:|VLAN |ports:|fid:'
 
 Factory MACs are populated automatically on first boot without hardcoding per-unit values:
 
-- **Ethernet (`eth0`, `br-lan`, `eth0.8`):** `/etc/uci-defaults/06_switch_vlan_ids` reads `TENDA.lan_mac` from `mtd0@0x20000`, assigns it to `eth0` and `br-lan`, and assigns `macaddr_add(lan_mac, 4)` to `eth0.8` (WAN).
+- **Ethernet (`eth0`, `br-lan`):** `/etc/uci-defaults/06_switch_vlan_ids` reads `TENDA.lan_mac` from `mtd0@0x20000` and assigns it to `eth0` and `br-lan`.
 - **Wi-Fi (`wlan0`, `wlan1`):** `/lib/netifd/wireless/rtl8192cd.sh` (`rtl_factory_mac()`) reads `TENDA.wlan1_mac` for 2.4 GHz (`wlan0`) and `TENDA.wlan0_mac` for 5 GHz (`wlan1`) on every radio bring-up.
 
 If you ever reset `/etc/config/network`, running `firstboot -y && reboot` (or re-running `/rom/etc/uci-defaults/06_switch_vlan_ids`) restores the factory MAC UCI entries.

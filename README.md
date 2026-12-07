@@ -12,7 +12,7 @@ Complete, reproducible OpenWrt (`SNAPSHOT r35727-82e2e4f492`, Linux `6.18.41`) p
 | **RAM** | 128 MB DDR2 (canonical Tier 2 lean profile omits ZRAM swap; `zram-swap` optional) |
 | **Flash** | 8 MB Bohong/Boya `BH25Q64` SPI-NOR (JEDEC `0x684017`, `SPI_NOR_SKIP_SFDP`) |
 | **External Switch** | Realtek `RTL8367RB-VB` (Chip ID `0x6367`, Ver `0x0020`, `switch0` via bit-banged SMI) |
-| **Switch Ports** | LAN `0 1 2 3 6t` (VLAN `9`, FID `0`) · WAN `4 6t` (VLAN `8`, FID `1`) · CPU `6` (1000baseT RGMII) |
+| **Switch Ports** | All 5 Gigabit RJ45 ports `0 1 2 3 4 6t` (VLAN `9`, FID `0`) -> `eth0.9` -> `br-lan` (`dhcp` + `lan6` `dhcpv6`, `tenda-ac10.local` via `umdns`) |
 | **2.4 GHz Wi-Fi** | SoC-integrated RTL8197F (`wlan0`, `HT20`, vendor `rtl8192cd`/`rtl8192fe`) |
 | **5 GHz Wi-Fi** | PCIe `RTL8812FE` (`10ec:f812`, `wlan1`, `VHT80`, vendor `rtl8192cd`/`rtl8192fe`) |
 | **LEDs & Button** | `blue:sys` (`gpio1 3` / E3), `blue:wifi` (`gpio1 1` / E1), `reset` (`gpio1 4` / E4, `gpio_button_hotplug`) |
@@ -70,7 +70,7 @@ cd tenda-ac10-openwrt
 ./scripts/ac10-verify-artifacts.sh ./openwrt
 ```
 
-The default `ac10_vg.diffconfig` builds the **canonical Tier 2 lean (headless SSH-only)** profile (`67` packages, `2,560,002` B `rootfs.bin`, `1,147 KiB` free in `mtd2`). See [`docs/02-build-environment.md`](docs/02-build-environment.md) for host prerequisites and [`docs/04-reproducible-build.md`](docs/04-reproducible-build.md) for build options and verification.
+The default `ac10_vg.diffconfig` builds the **Dumb AP + 5-port Gigabit Switch + TBF QoS** profile (`52` packages, `2,080,770` B `rootfs.bin`, `1,615` KiB free in `mtd2`). See [`docs/02-build-environment.md`](docs/02-build-environment.md) for host prerequisites and [`docs/04-reproducible-build.md`](docs/04-reproducible-build.md) for build options and verification.
 
 ## Attribution & Upstream Base
 

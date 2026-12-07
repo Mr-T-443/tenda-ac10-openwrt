@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-# Canonical, idempotent OpenWrt 6.18 assembly & build script for Tenda AC10 (RTL8197F-VG)
+# Canonical, idempotent OpenWrt 6.18 Dumb AP + 5-Port Switch build script for Tenda AC10 (RTL8197F-VG)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -37,7 +37,7 @@ die() { echo "FATAL: $*" >&2; exit 1; }
 
 [ "$(id -u)" -ne 0 ] || die "Do not run OpenWrt builds as root."
 
-for tool in git make python3 ccache dtc unsquashfs; do
+for tool in git make python3 ccache dtc unsquashfs fakeroot; do
   command -v "$tool" >/dev/null 2>&1 || die "Required host tool missing: $tool"
 done
 
@@ -72,29 +72,35 @@ cd "$BUILD_DIR"
 git rev-parse --verify "${OPENWRT_COMMIT}^{commit}" >/dev/null 2>&1 || git fetch origin
 git checkout -q --detach "$OPENWRT_COMMIT"
 git reset --hard -q "$OPENWRT_COMMIT"
-# Preserve build caches across incremental re-runs while removing any source drift
 git clean -fdq -e build_dir -e staging_dir -e tmp -e bin -e dl -e .ccache -e feeds -e package/feeds
 [ "$(git rev-parse HEAD)" = "$OPENWRT_COMMIT" ] || \
   die "OpenWrt HEAD mismatch: got $(git rev-parse HEAD), expected $OPENWRT_COMMIT"
 
-# 3. Verify and apply upstream patch cleanly (fails on any drift/conflict)
+# 3. Verify and apply upstream patch cleanly
 say "Checking and applying patches/openwrt-upstream.patch"
 git apply --check "$CANON_DIR/patches/openwrt-upstream.patch" || \
   die "openwrt-upstream.patch failed dry-run check against OpenWrt $OPENWRT_COMMIT"
 git apply "$CANON_DIR/patches/openwrt-upstream.patch"
 
-# 4. Copy base RTL819x overlay then canonical AC10 overlay (idempotent)
-say "Applying base RTL819x overlay + canonical Tenda AC10 overlay"
+# 4. Copy base RTL819x overlay then canonical AC10 Dumb AP overlay, removing router/HWNAT files
+say "Applying base RTL819x overlay + canonical Tenda AC10 Dumb AP overlay"
 cp -a "$TS7022_DIR/openwrt/." .
 cp -a "$CANON_DIR/overlay/." .
+rm -f \
+  target/linux/rtl819x/base-files/etc/uci-defaults/05_enable_flow_offloading \
+  target/linux/rtl819x/base-files/etc/init.d/rtl819x-hwnat \
+  target/linux/rtl819x/base-files/etc/init.d/rtl819x-hwnat-gate \
+  target/linux/rtl819x/base-files/usr/share/nftables.d/table-post/20-rx23302-flowtable-eth0.nft \
+  target/linux/rtl819x/base-files/usr/sbin/ts7022-roaming
 chmod 755 \
   package/base-files/files/lib/upgrade/do_stage2 \
   package/base-files/files/lib/upgrade/stage2 \
   scripts/ac10-full-image.py \
-  scripts/ac10-tftp-image.py
+  scripts/ac10-tftp-image.py \
+  target/linux/rtl819x/base-files/usr/sbin/wifi-qos-tbf
 
-# 5. Pre-build canonical integrity checks (detect missing/drifted files immediately)
-say "Validating assembled AC10 source invariants"
+# 5. Pre-build canonical integrity checks (Hardware + Dumb AP invariants)
+say "Validating assembled AC10 Dumb AP source invariants"
 grep -q 'SNOR_ID(0x68, 0x40, 0x17)' target/linux/rtl819x/patches-6.18/487-bohong-bh25q64-skip-sfdp.patch || die "Missing BH25Q64 ID"
 grep -q 'SPI_NOR_SKIP_SFDP' target/linux/rtl819x/patches-6.18/487-bohong-bh25q64-skip-sfdp.patch || die "Missing SPI_NOR_SKIP_SFDP"
 grep -q 'sck-gpios = <&gpio1 24 GPIO_ACTIVE_HIGH>' target/linux/rtl819x/dts/rtl8197f_tenda_ac10_vg.dts || die "Missing SMI SCK"
@@ -103,8 +109,14 @@ grep -q 'reset-gpios = <&gpio1 26 GPIO_ACTIVE_LOW>' target/linux/rtl819x/dts/rtl
 grep -q 'gpios = <&gpio1 3 GPIO_ACTIVE_LOW>' target/linux/rtl819x/dts/rtl8197f_tenda_ac10_vg.dts || die "Missing blue:sys GPIO 35"
 grep -q 'gpios = <&gpio1 1 GPIO_ACTIVE_LOW>' target/linux/rtl819x/dts/rtl8197f_tenda_ac10_vg.dts || die "Missing blue:wifi GPIO 33"
 grep -q 'gpios = <&gpio1 4 GPIO_ACTIVE_LOW>' target/linux/rtl819x/dts/rtl8197f_tenda_ac10_vg.dts || die "Missing reset GPIO 36"
-grep -q '"0:lan" "1:lan" "2:lan" "3:lan" "4:wan" "6t@eth0"' target/linux/rtl819x/base-files/etc/board.d/02_network || die "Missing AC10 switch port map"
-grep -q 'TENDA\\.lan_mac=' target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids || die "Missing LAN/WAN factory MAC parser"
+grep -q '"0:lan" "1:lan" "2:lan" "3:lan" "4:lan" "6t@eth0"' target/linux/rtl819x/base-files/etc/board.d/02_network || die "Missing 5-port LAN Dumb AP switch map"
+grep -q 'ucidef_set_interface "lan" protocol "dhcp"' target/linux/rtl819x/base-files/etc/board.d/02_network || die "Missing lan dhcp in 02_network"
+grep -qF 'TENDA\.lan_mac=' target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids || die "Missing LAN factory MAC parser"
+grep -q "reqprefix='no'" target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids || die "Missing lan6 reqprefix=no"
+grep -q "hostname='tenda-ac10'" target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids || die "Missing tenda-ac10 hostname"
+test ! -e target/linux/rtl819x/base-files/etc/uci-defaults/05_enable_flow_offloading || die "05_enable_flow_offloading still present"
+test ! -e target/linux/rtl819x/base-files/etc/init.d/rtl819x-hwnat || die "rtl819x-hwnat still present"
+test ! -e target/linux/rtl819x/base-files/etc/init.d/rtl819x-hwnat-gate || die "rtl819x-hwnat-gate still present"
 grep -q 'tenda,ac10-vg) country=IN; base_ssid=Tenda-AC10 ;;' target/linux/rtl819x/base-files/lib/wifi/rtl8192cd.sh || die "Missing IN/Tenda-AC10 defaults"
 grep -q 'IN).*echo 3' target/linux/rtl819x/base-files/lib/netifd/wireless/rtl8192cd.sh || die "Missing IN regdomain=3"
 grep -q 'TENDA.wlan0_mac' target/linux/rtl819x/base-files/lib/netifd/wireless/rtl8192cd.sh || die "Missing Wi-Fi factory MAC parser"
@@ -114,6 +126,7 @@ grep -q 'CVIMG_LOADER_START_ADDR := 0x80A00000' target/linux/rtl819x/image/rtl81
 grep -q 'RAMFS_COPY_BIN="/usr/bin/fwtool"' target/linux/rtl819x/base-files/lib/upgrade/platform.sh || die "Missing RAMFS_COPY_BIN"
 grep -q 'RAMFS_COPY_DATA="/tmp/sysinfo/board_name"' target/linux/rtl819x/base-files/lib/upgrade/platform.sh || die "Missing RAMFS_COPY_DATA"
 [ -x package/base-files/files/lib/upgrade/do_stage2 ] || die "do_stage2 is not executable"
+[ -x target/linux/rtl819x/base-files/usr/sbin/wifi-qos-tbf ] || die "wifi-qos-tbf is not executable"
 echo "ALL_SOURCE_INVARIANTS_OK"
 
 # 6. Link shared download & ccache directories
@@ -128,7 +141,7 @@ if [ -n "$SHARED_CCACHE" ]; then
   ln -sfn "$SHARED_CCACHE" "$BUILD_DIR/.ccache"
 fi
 
-# 7. Pinned feeds & lean diffconfig
+# 7. Pinned feeds & Dumb AP diffconfig
 say "Configuring pinned feeds (packages + luci)"
 cat > feeds.conf <<EOF_FEEDS
 src-git packages $FEED_PACKAGES_URL^$FEED_PACKAGES_COMMIT
@@ -136,34 +149,28 @@ src-git luci $FEED_LUCI_URL^$FEED_LUCI_COMMIT
 EOF_FEEDS
 
 if [ -f feeds/packages.index ] && [ -f feeds/luci.index ] && \
+   [ -d package/feeds/packages ] && [ -d package/feeds/luci ] && \
    [ "$(git -C feeds/packages rev-parse HEAD 2>/dev/null || true)" = "$FEED_PACKAGES_COMMIT" ] && \
    [ "$(git -C feeds/luci rev-parse HEAD 2>/dev/null || true)" = "$FEED_LUCI_COMMIT" ]; then
-  say "Pinned feeds already checked out & indexed"
+  say "Pinned feeds already checked out, indexed & installed"
 else
   ./scripts/feeds update -a
+  ./scripts/feeds install -a
 fi
-./scripts/feeds install -a
 
-say "Applying lean ac10_vg.diffconfig + make defconfig"
+say "Applying Dumb AP ac10_vg.diffconfig + make defconfig"
 cp target/linux/rtl819x/ac10_vg.diffconfig .config
 make defconfig
 
-# Verify key target & lean invariants survived defconfig
+# Verify Dumb AP defconfig invariants
 grep -q '^CONFIG_TARGET_rtl819x_rtl8197f_DEVICE_tenda_ac10_vg=y$' .config || die "Target device not selected"
 grep -q '^CONFIG_CCACHE=y$' .config || die "CONFIG_CCACHE not enabled"
-! grep -qE '^CONFIG_PACKAGE_(luci-light|uhttpd|rpcd|ppp|liblucihttp|ucode-mod-html|libiwinfo)=y$' .config || die "Tier 2 trimmed package unexpectedly enabled"
-grep -q '^CONFIG_PACKAGE_dnsmasq=y$' .config || die "dnsmasq not enabled"
-grep -q '^CONFIG_PACKAGE_odhcpd-ipv6only=y$' .config || die "odhcpd-ipv6only not enabled"
-grep -q '^CONFIG_PACKAGE_odhcp6c=y$' .config || die "odhcp6c not enabled"
-grep -q '^CONFIG_PACKAGE_firewall4=y$' .config || die "firewall4 not enabled"
-grep -q '^CONFIG_PACKAGE_swconfig=y$' .config || die "swconfig not enabled"
-grep -q '^CONFIG_PACKAGE_kmod-rtl8192cd=y$' .config || die "kmod-rtl8192cd not enabled"
 grep -q '^CONFIG_TARGET_SQUASHFS_BLOCK_SIZE=1024$' .config || die "SquashFS block size not 1024"
-grep -q '^# CONFIG_PACKAGE_apk-mbedtls is not set$' .config || die "apk-mbedtls unexpectedly enabled"
-grep -q '^# CONFIG_PACKAGE_ca-bundle is not set$' .config || die "ca-bundle unexpectedly enabled"
-grep -q '^# CONFIG_PACKAGE_libmbedtls is not set$' .config || die "libmbedtls unexpectedly enabled"
-! grep -q '^CONFIG_PACKAGE_luci-app-package-manager=y$' .config || die "luci-app-package-manager unexpectedly enabled"
-grep -q '^# CONFIG_PACKAGE_zram-swap is not set$' .config || die "zram-swap unexpectedly enabled"
+for req in odhcp6c umdns tc-tiny kmod-sched-core kmod-ifb dropbear swconfig kmod-rtl8192cd wifi-scripts rtlmib; do
+  grep -q "^CONFIG_PACKAGE_${req}=y$" .config || die "Required Dumb AP package missing: $req"
+done
+! grep -qE '^CONFIG_PACKAGE_(firewall4|nftables-json|nftables-nojson|kmod-nft-|kmod-nf-|libnftnl|libmnl|jansson|dnsmasq|odhcpd|luci|uhttpd|rpcd|ppp|kmod-ppp|liblucihttp|ucode-mod-html|libiwinfo|apk-mbedtls|ca-bundle|libmbedtls|zram-swap|kmod-zram).*=y$' .config || \
+  die "Forbidden router/Tier1/Tier2 package unexpectedly enabled"
 grep -q '^# CONFIG_KERNEL_SWAP is not set$' .config || die "CONFIG_KERNEL_SWAP unexpectedly enabled"
 echo "DEFCONFIG_INVARIANTS_OK"
 
@@ -176,7 +183,7 @@ fi
 say "Downloading sources (make -j$JOBS download)"
 make -j"$JOBS" download
 
-say "Building OpenWrt 6.18 for tenda_ac10_vg (make -j$JOBS)"
+say "Building OpenWrt 6.18 Dumb AP for tenda_ac10_vg (make -j$JOBS)"
 make -j"$JOBS"
 
 say "Build completed! Running comprehensive pre-flash verification..."

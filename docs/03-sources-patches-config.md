@@ -71,17 +71,17 @@ Every Tenda AC10 customization compared to `openwrt-ts7022@04eda80` is recorded 
 
 | File | Role |
 |---|---|
-| `target/linux/rtl819x/ac10_vg.diffconfig` | Canonical Tier 2 lean target diffconfig (MIPS16/24Kc size optimization, `1024` KiB SquashFS blocks, headless SSH-only, `swconfig`, `devmem`, `ccache`). |
+| `target/linux/rtl819x/ac10_vg.diffconfig` | Dumb AP + 5-port Gigabit Switch + TBF QoS diffconfig (`52` packages, MIPS16/24Kc `-Os`, `1024` KiB SquashFS, `umdns`, `tc-tiny`, `kmod-ifb`). |
 | `target/linux/rtl819x/dts/rtl8197f_tenda_ac10_vg.dts` | AC10 Device Tree (`128 MB` RAM, `115200` UART, 8 MB MTD map, `blue:sys`/`blue:wifi` LEDs, `reset` button, `RTL8367RB-VB` SMI GPIOs). |
 | `target/linux/rtl819x/image/rtl8197f.mk` & `Makefile` | `Device/tenda_ac10_vg` definition (`IMAGE_SIZE := 5952k`, `cs6c`, `0x80A00000`, `ac10-full`, `ac10-tftp`). |
 | `target/linux/rtl819x/patches-6.18/487-bohong-bh25q64-skip-sfdp.patch` | Bohong/Boya `BH25Q64` SPI-NOR driver entry with `SPI_NOR_SKIP_SFDP`. |
 | `scripts/ac10-full-image.py` | Builds `full.bin` (`kernel` padded with `0xFF` to `0x240000` + checksummed `rootfs`), validating headers & partition bounds. |
 | `scripts/ac10-tftp-image.py` | Builds monolithic single-segment `cs6c` `tftp-factory.bin`, enforcing `ram_end < 0x81000000` and `sum16 == 0`. |
-| `target/linux/rtl819x/base-files/etc/board.d/02_network` | Maps AC10 switch ports (`0:lan 1:lan 2:lan 3:lan 4:wan 6t@eth0`), LAN `192.168.1.1/24`, WAN DHCP. |
-| `target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids` | Renumbers VLAN `1/2` -> `9/8` (FID `1` on WAN) and extracts `TENDA.lan_mac` + `wan_mac = lan_mac + 4` from `mtd0@0x20000`. |
+| `target/linux/rtl819x/base-files/etc/board.d/02_network` | Maps all 5 AC10 switch ports (`0:lan 1:lan 2:lan 3:lan 4:lan 6t@eth0`), `lan` DHCP. |
+| `target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids` | Renumbers VLAN `1` -> `9` (`0 1 2 3 4 6t`, FID `0`), sets `TENDA.lan_mac`, removes `wan`/`wan6`, configures `lan` DHCP (`hostname='tenda-ac10'`) and `lan6` (`dhcpv6`, `reqprefix='no'`). |
 | `target/linux/rtl819x/base-files/etc/uci-defaults/08-wireless-config` | Runs `/sbin/wifi config` after `kmodloader` loads `/proc/wlan0` & `/proc/wlan1`. |
 | `target/linux/rtl819x/base-files/etc/uci-defaults/99-rx23302-leds` | Configures `blue:sys` (`default-on`) and `blue:wifi` (`netdev` on `wlan0`), enables `rx23302-led`. |
-| `target/linux/rtl819x/base-files/etc/uci-defaults/05_enable_flow_offloading` | Enables software flow offloading (`flow_offloading=1`), leaves HWNAT opt-in (`flow_offloading_hw=0`). |
+| `target/linux/rtl819x/base-files/usr/sbin/wifi-qos-tbf` | Lightweight per-SSID `tc` TBF + IFB speed-limiting helper (`0755`). |
 | `target/linux/rtl819x/base-files/etc/init.d/rx23302-led` | Re-asserts GPIO E1 pinmux (`0xB8000844 \|= 0x10000000`) at `START=95` before LED init (`START=96`). |
 | `target/linux/rtl819x/base-files/lib/wifi/rtl8192cd.sh` | Sets default country `IN` and SSIDs `Tenda-AC10` (2.4G) / `Tenda-AC10-5G` (5G) for `tenda,ac10-vg`. |
 | `target/linux/rtl819x/base-files/lib/netifd/wireless/rtl8192cd.sh` | Reads `TENDA.wlan0_mac` (5G) and `TENDA.wlan1_mac` (2.4G) from `mtd0@0x20000` by inspecting `phyBandSelect`. |
@@ -90,18 +90,16 @@ Every Tenda AC10 customization compared to `openwrt-ts7022@04eda80` is recorded 
 
 ---
 
-## 6. Build Configuration Highlights (`ac10_vg.diffconfig` — Canonical Tier 2 Lean Profile)
+## 6. Build Configuration Highlights (`ac10_vg.diffconfig` — Dumb AP + 5-Port Switch + TBF QoS)
 
-Key compiler and feature options chosen to maximize flash headroom and RAM efficiency inside the 8 MB flash while keeping full routing, dual-band Wi-Fi, and Gigabit switch functionality:
+Key compiler and feature options chosen for a permanent headless Dumb AP + 5-port Gigabit switch with native IPv4/IPv6, hostname/mDNS access, and lightweight per-SSID speed limiting:
 
 - **Compiler / Size Optimization:**
-  - `CONFIG_TARGET_OPTIMIZATION="-Os -pipe -mno-branch-likely -mips32r2 -mtune=24kc -fno-caller-saves -fno-plt"`
+  - `CONFIG_TARGET_OPTIMIZATION="-Os -pipe -mno-branch-likely -mips32r2 -mtune=24kc -fno-caller-saves -fomit-frame-pointer"`
   - `CONFIG_USE_MIPS16=y`, `CONFIG_USE_GC_SECTIONS=y`, `CONFIG_USE_SSTRIP=y`, `CONFIG_SSTRIP_DISCARD_TRAILING_ZEROES=y`
   - `CONFIG_KERNEL_CC_OPTIMIZE_FOR_SIZE=y`, `CONFIG_ZLIB_OPTIMIZE_SPEED=y`, `CONFIG_TARGET_SQUASHFS_BLOCK_SIZE=1024`, `CONFIG_CCACHE=y`
-- **Tier 1 & Tier 2 Trims:**
-  - Tier 1 disabled: `apk-mbedtls`, `ca-bundle`, `libmbedtls`, `libustream-mbedtls`, `uclient-fetch`, `libuclient`, `zram-swap`, `kmod-zram`, `CONFIG_KERNEL_SWAP`
-  - Tier 2 disabled (headless SSH-only, DHCP/Static WAN): `ppp*`, `kmod-ppp*`, `kmod-slhc`, `kmod-lib-crc-ccitt`, `luci*`, `uhttpd*`, `rpcd*`, `cgi-io`, `liblucihttp*`, `ucode-mod-html`, `ucode-mod-log`, `libiwinfo*`
-- **Networking, Wi-Fi & Management Retained:** `dropbear`, `swconfig`, `firewall4` (`nftables` + `kmod-nft-offload`), `netifd`, `dnsmasq`, `odhcpd-ipv6only`, `odhcp6c`, `kmod-rtl8192cd`, `wifi-scripts`, `rtlmib`, `mtd`, `fwtool`
+- **Nuked / Disabled:** `firewall4`, `nftables`, `kmod-nft-*`, `kmod-nf-*`, `libnftnl`, `libmnl`, `dnsmasq`, `odhcpd-ipv6only`, `ppp*`, `luci*`, `uhttpd*`, `rpcd*`, `cgi-io`, `liblucihttp*`, `ucode-mod-html`, `ucode-mod-log`, `libiwinfo*`, `apk-mbedtls`, `ca-bundle`, `libmbedtls`, `zram-swap`, `kmod-zram`, `CONFIG_KERNEL_SWAP`
+- **Retained & Added:** `dropbear`, `swconfig`, `netifd`, `odhcp6c`, `umdns` (`tenda-ac10.local`), `tc-tiny`, `kmod-sched-core`, `kmod-ifb`, `/usr/sbin/wifi-qos-tbf`, `kmod-rtl8192cd`, `wifi-scripts`, `rtlmib`, `mtd`, `fwtool`
 - **Hardware Helpers:** `CONFIG_NVMEM=y`, `CONFIG_KERNEL_DEVMEM=y`, `CONFIG_BUSYBOX_CONFIG_DEVMEM=y` (required by `/etc/init.d/rx23302-led`)
 
-See [`reference/openwrt-rtl819x-rtl8197f-tenda_ac10_vg.manifest`](../reference/openwrt-rtl819x-rtl8197f-tenda_ac10_vg.manifest) for the complete list of all 67 installed packages and exact versions.
+See [`reference/openwrt-rtl819x-rtl8197f-tenda_ac10_vg.manifest`](../reference/openwrt-rtl819x-rtl8197f-tenda_ac10_vg.manifest) for the complete list of all 52 installed packages and exact versions.

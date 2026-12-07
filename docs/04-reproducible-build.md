@@ -102,20 +102,20 @@ make -j5 target/linux/{compile,install}
 
 ---
 
-## 4. Output Artifacts & Verified Checksums (Canonical Tier 2 Lean Build)
+## 4. Output Artifacts & Verified Checksums (Dumb AP + 5-Port Switch + TBF QoS)
 
 Output directory: `openwrt/bin/targets/rtl819x/rtl8197f/`
 
-| Artifact | Size (Bytes) | Verified SHA-256 (`2026-12-07` Tier 2 Lean Build) | Purpose |
+| Artifact | Size (Bytes) | Verified SHA-256 (`2026-12-07` Dumb AP Build) | Purpose |
 |---|---:|---|---|
-| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-sysupgrade.bin` | `4,919,565` | `38d002e6878084106bd2eecc3441caa242432175c97ae79b492163c3efe5ad87` | Routine SSH upgrade (`full.bin` + `fwtool` metadata) |
-| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-tftp-factory.bin` | `4,919,298` | `45dcbc8b2aa2a5b99ca86667a776ded87c442f8e72a91246e4bc98888b368c96` | First-time install / TFTP recovery at `192.168.1.6` (single-segment `cs6c`, `ram_end=0x80eb0ff2`) |
-| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-full.bin` | `4,919,298` | `6bffbaddc5083070698319f8ab50d20705d43d51484dfc1be2c4a147c488860b` | Raw combined `kernel` (`0x240000`) + `rootfs` starting at flash `0x30000` |
-| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-kernel.bin` | `1,964,258` | `c2fc6faccc492349b03c8ac09e8cf10b6f7dc74702f391241aa59d0f475ddb66` | Standalone `cs6c` kernel + DTB for `mtd1` (`385 KiB` free in `kernel` partition) |
-| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-rootfs.bin` | `2,560,002` | `f47898ee7f89ef029d8707016b8555a77372f82697b0d6b67ee6915bded5958c` | Checksummed SquashFS for `mtd2` (`1,147 KiB` free in `rootfs` partition) |
-| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-initramfs-kernel.bin` | `4,400,386` | `80535b6b478c33f714648c53526fb604c590a18577c6591862c3b70cbb289bac` | RAM-bootable initramfs image (`LZMA_TEXT_START=0x82000000`) |
+| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-sysupgrade.bin` | `4,440,333` | `f09ff37eff97d3f92c8de59535fcc0444a47e417cb24d45339cafb518d8c9e6a` | Routine SSH upgrade (`full.bin` + `fwtool` metadata) |
+| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-tftp-factory.bin` | `4,440,066` | `c9d60d7c6651f2876e8e4322c9de15dc3aa0ee89ef9234d581b75db07504d9e8` | First-time install / TFTP recovery at `192.168.1.6` (single-segment `cs6c`, `ram_end=0x80e3bff2`) |
+| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-full.bin` | `4,440,066` | `a74f8037163efd40ead6c6956c45d2fc7077ee60218bd3036aa861671ce7c9f1` | Raw combined `kernel` (`0x240000`) + `rootfs` starting at flash `0x30000` |
+| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-kernel.bin` | `1,979,426` | `b01b0f7e291e9156fa026169b6c529b16e6df65122485b5bd85585bcafc5e215` | Standalone `cs6c` kernel + DTB for `mtd1` (`370 KiB` free in `kernel` partition) |
+| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-rootfs.bin` | `2,080,770` | `e16e59d3e2f77656a0c0f7854438042a32c052e198d2a46f3c0f3f6a55f213c0` | Checksummed SquashFS for `mtd2` (`1,615 KiB` free in `rootfs` partition) |
+| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-initramfs-kernel.bin` | — | See [`reference/sha256sums.txt`](../reference/sha256sums.txt) | RAM-bootable initramfs image (`LZMA_TEXT_START=0x82000000`) |
 
-> **Comparison vs. Earlier 113-Package LuCI Build:** `rootfs.bin` shrunk from `3,616,770` B (`116 KiB` free) to `2,560,002` B (**`-1,056,768` B / `-1,032 KiB`**, yielding `1,175,550` B / `1,147 KiB` free in `mtd2`). The earlier live-verified LuCI image had `sysupgrade.bin` SHA-256 `56a598c6f741e40783df08f27eb4b4d5545ba9d7ce7e465661f62b863c7a3a39` (`kernel.bin` `4e138bd7...`).
+> **Comparison vs. Earlier Builds:** `rootfs.bin` shrunk from `3,616,770` B (`116 KiB` free, 113-pkg LuCI build) -> `2,560,002` B (`1,147 KiB` free, 67-pkg Tier 2 router) -> **`2,080,770` B (`1,615 KiB` free, 52-pkg Dumb AP + TBF QoS)**, saving **`1,536,000` B (`1,500` KiB)** overall.
 
 ---
 

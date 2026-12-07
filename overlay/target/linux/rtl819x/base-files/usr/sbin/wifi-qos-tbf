@@ -1,0 +1,63 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Lightweight per-SSID TBF + IFB speed limiter for Tenda AC10 Dumb AP.
+# Usage:
+#   wifi-qos-tbf apply <wlan_iface> <down_mbit> <up_mbit> [ifb_dev]
+#   wifi-qos-tbf clear <wlan_iface> [ifb_dev]
+#   wifi-qos-tbf status <wlan_iface> [ifb_dev]
+# Note: On a Wi-Fi AP interface (e.g. wlan0, wlan1, wlan0-va0):
+#   - Egress on wlanX  = client DOWNLOAD (AP -> STA)
+#   - Ingress on wlanX -> mirrored to ifbX egress = client UPLOAD (STA -> AP)
+set -eu
+
+cmd="${1:-}"
+iface="${2:-}"
+
+case "$cmd" in
+	apply)
+		down="${3:-}"
+		up="${4:-}"
+		ifb="${5:-ifb_${iface}}"
+		[ -n "$iface" ] && [ -n "$down" ] && [ -n "$up" ] || {
+			echo "Usage: $0 apply <wlan_iface> <down_mbit> <up_mbit> [ifb_dev]" >&2
+			exit 2
+		}
+		# Clear existing rules cleanly
+		tc qdisc del dev "$iface" root 2>/dev/null || true
+		tc qdisc del dev "$iface" ingress 2>/dev/null || true
+		tc qdisc del dev "$ifb" root 2>/dev/null || true
+
+		# Client download cap (egress on wlanX)
+		tc qdisc add dev "$iface" root tbf rate "${down}mbit" burst 32kbit latency 50ms
+
+		# Client upload cap (ingress on wlanX -> mirred redirect -> ifbX root tbf)
+		ip link show "$ifb" >/dev/null 2>&1 || ip link add "$ifb" type ifb
+		ip link set "$ifb" up
+		tc qdisc add dev "$iface" handle ffff: ingress
+		tc filter add dev "$iface" parent ffff: protocol all u32 match u32 0 0 \
+			action mirred egress redirect dev "$ifb"
+		tc qdisc add dev "$ifb" root tbf rate "${up}mbit" burst 32kbit latency 50ms
+		echo "Applied TBF QoS on $iface: down=${down}mbit, up=${up}mbit (via $ifb)"
+		;;
+	clear)
+		ifb="${3:-ifb_${iface}}"
+		[ -n "$iface" ] || { echo "Usage: $0 clear <wlan_iface> [ifb_dev]" >&2; exit 2; }
+		tc qdisc del dev "$iface" root 2>/dev/null || true
+		tc qdisc del dev "$iface" ingress 2>/dev/null || true
+		tc qdisc del dev "$ifb" root 2>/dev/null || true
+		ip link del "$ifb" 2>/dev/null || true
+		echo "Cleared TBF QoS on $iface ($ifb)"
+		;;
+	status)
+		ifb="${3:-ifb_${iface}}"
+		[ -n "$iface" ] || { echo "Usage: $0 status <wlan_iface> [ifb_dev]" >&2; exit 2; }
+		echo "=== $iface qdisc ==="
+		tc -s qdisc show dev "$iface" || true
+		echo "=== $ifb qdisc ==="
+		tc -s qdisc show dev "$ifb" 2>/dev/null || echo "(not active)"
+		;;
+	*)
+		echo "Usage: $0 {apply <iface> <down_mbit> <up_mbit> [ifb]|clear <iface> [ifb]|status <iface> [ifb]}" >&2
+		exit 2
+		;;
+esac
