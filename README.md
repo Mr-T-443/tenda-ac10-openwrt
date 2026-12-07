@@ -2,7 +2,7 @@
 
 Complete, reproducible OpenWrt (`SNAPSHOT r35727-82e2e4f492`, Linux `6.18.41`) port, build overlay, recovery guide, and live hardware verification documentation for the **Tenda AC10 (RTL8197F-VG)** router with **8 MB Bohong/Boya `BH25Q64` SPI-NOR**, **128 MB DDR2**, **RTL8367RB-VB** Gigabit switch, and dual-band **RTL8197F (2.4 GHz) + RTL8812FE (5 GHz)** Wi-Fi.
 
-> **Status:** Built from scratch, flashed via live `sysupgrade -n`, and verified on hardware (`2026-12-07`).
+> **Status:** Canonical Tier 2 lean (headless SSH-only) build compiled from scratch, flashed via live `sysupgrade -v -n`, and verified on hardware (`2026-12-07`, `67` packages, `2.44 MiB` rootfs, `1,147 KiB` free in `mtd2`, `55.0 MiB` available RAM).
 
 ## Quick Hardware Summary
 
