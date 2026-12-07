@@ -113,7 +113,7 @@ grep -q '"0:lan" "1:lan" "2:lan" "3:lan" "4:lan" "6t@eth0"' target/linux/rtl819x
 grep -q 'ucidef_set_interface "lan" protocol "dhcp"' target/linux/rtl819x/base-files/etc/board.d/02_network || die "Missing lan dhcp in 02_network"
 grep -qF 'TENDA\.lan_mac=' target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids || die "Missing LAN factory MAC parser"
 grep -q "reqprefix='no'" target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids || die "Missing lan6 reqprefix=no"
-grep -q "hostname='tenda-ac10'" target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids || die "Missing tenda-ac10 hostname"
+grep -q "hostname='ap_tenda'" target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids || die "Missing ap_tenda hostname"
 test ! -e target/linux/rtl819x/base-files/etc/uci-defaults/05_enable_flow_offloading || die "05_enable_flow_offloading still present"
 test ! -e target/linux/rtl819x/base-files/etc/init.d/rtl819x-hwnat || die "rtl819x-hwnat still present"
 test ! -e target/linux/rtl819x/base-files/etc/init.d/rtl819x-hwnat-gate || die "rtl819x-hwnat-gate still present"

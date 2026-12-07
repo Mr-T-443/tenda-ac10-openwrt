@@ -6,7 +6,7 @@
 # - Moves br-lan port from eth0.1 -> eth0.9 and removes any wan/wan6 interfaces.
 # - Sets factory LAN MAC from mtd0@0x20000 (TENDA.lan_mac) on eth0 and br-lan.
 # - Configures DHCPv4 hostname + native IPv6 host mode (lan6 dhcpv6 reqaddress=try, reqprefix=no)
-#   and system hostname 'tenda-ac10' for upstream DNS & umdns (tenda-ac10.local).
+#   and system hostname 'ap_tenda' for upstream DNS (.lan) & umdns (ap_tenda.local).
 
 . /lib/functions.sh
 
@@ -46,7 +46,7 @@ uci -q delete network.wan
 uci -q delete network.wan6
 uci -q delete network.lan.ip6assign
 uci set network.lan.proto='dhcp'
-uci set network.lan.hostname='tenda-ac10'
+uci set network.lan.hostname='ap_tenda'
 
 uci set network.lan6='interface'
 uci set network.lan6.device='br-lan'
@@ -73,7 +73,7 @@ if [ -n "$mtd" ]; then
 fi
 uci commit network
 
-uci set system.@system[0].hostname='tenda-ac10'
+uci set system.@system[0].hostname='ap_tenda'
 uci commit system
 
 exit 0
