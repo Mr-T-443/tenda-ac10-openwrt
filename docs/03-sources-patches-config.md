@@ -19,7 +19,7 @@ Everything required to reproduce the exact `r35727-82e2e4f492` / Linux `6.18.41`
 - **Subtarget:** `rtl8197f` (`CPU_TYPE=24kc`, `FEATURES+=small_flash`)
 - **Device Profile:** `tenda_ac10_vg` (`SUPPORTED_DEVICES := tenda,ac10-vg`)
 - **Default Target Packages (`target/linux/rtl819x/Makefile`):** `kmod-leds-gpio`, `kmod-gpio-button-hotplug`, `kmod-rtl8192cd`, `rtlmib`
-- **Package Manager:** `apk-mbedtls` (`3.0.5-r3`, OpenWrt 2026 default)
+- **Package Manager:** Disabled at runtime (`# CONFIG_PACKAGE_apk-mbedtls is not set`) in the Tier 2 lean profile (`downloads.openwrt.org` has no `rtl819x/rtl8197f` repository; packages are compiled directly into SquashFS)
 
 ---
 
@@ -71,7 +71,7 @@ Every Tenda AC10 customization compared to `openwrt-ts7022@04eda80` is recorded 
 
 | File | Role |
 |---|---|
-| `target/linux/rtl819x/ac10_vg.diffconfig` | Complete target diffconfig (size-optimized MIPS16/24Kc, LuCI, `swconfig`, ZRAM swap, `devmem`, `ccache`). |
+| `target/linux/rtl819x/ac10_vg.diffconfig` | Canonical Tier 2 lean target diffconfig (MIPS16/24Kc size optimization, `1024` KiB SquashFS blocks, headless SSH-only, `swconfig`, `devmem`, `ccache`). |
 | `target/linux/rtl819x/dts/rtl8197f_tenda_ac10_vg.dts` | AC10 Device Tree (`128 MB` RAM, `115200` UART, 8 MB MTD map, `blue:sys`/`blue:wifi` LEDs, `reset` button, `RTL8367RB-VB` SMI GPIOs). |
 | `target/linux/rtl819x/image/rtl8197f.mk` & `Makefile` | `Device/tenda_ac10_vg` definition (`IMAGE_SIZE := 5952k`, `cs6c`, `0x80A00000`, `ac10-full`, `ac10-tftp`). |
 | `target/linux/rtl819x/patches-6.18/487-bohong-bh25q64-skip-sfdp.patch` | Bohong/Boya `BH25Q64` SPI-NOR driver entry with `SPI_NOR_SKIP_SFDP`. |
@@ -90,16 +90,18 @@ Every Tenda AC10 customization compared to `openwrt-ts7022@04eda80` is recorded 
 
 ---
 
-## 6. Build Configuration Highlights (`ac10_vg.diffconfig`)
+## 6. Build Configuration Highlights (`ac10_vg.diffconfig` — Canonical Tier 2 Lean Profile)
 
-Key compiler and feature options chosen to fit full LuCI + dual-band Wi-Fi comfortably inside the 8 MB flash while keeping strong MIPS 24Kc performance:
+Key compiler and feature options chosen to maximize flash headroom and RAM efficiency inside the 8 MB flash while keeping full routing, dual-band Wi-Fi, and Gigabit switch functionality:
 
 - **Compiler / Size Optimization:**
   - `CONFIG_TARGET_OPTIMIZATION="-Os -pipe -mno-branch-likely -mips32r2 -mtune=24kc -fno-caller-saves -fno-plt"`
   - `CONFIG_USE_MIPS16=y`, `CONFIG_USE_GC_SECTIONS=y`, `CONFIG_USE_SSTRIP=y`, `CONFIG_SSTRIP_DISCARD_TRAILING_ZEROES=y`
-  - `CONFIG_KERNEL_CC_OPTIMIZE_FOR_SIZE=y`, `CONFIG_ZLIB_OPTIMIZE_SPEED=y`, `CONFIG_CCACHE=y`
-- **Web UI & Management:** Full `luci`, `luci-app-firewall`, `luci-light`, `luci-mod-admin-full`, `luci-theme-bootstrap`, `uhttpd`, `rpcd`, `dropbear`
-- **Networking & Switch:** `swconfig`, `firewall4` (`nftables` + flow offload), `dnsmasq`, `odhcpd-ipv6only`, `ppp`/`ppp-mod-pppoe`, `wifi-scripts`
-- **Memory & Hardware Helpers:** `kmod-zram`, `zram-swap`, `CONFIG_KERNEL_SWAP=y`, `CONFIG_NVMEM=y`, `CONFIG_KERNEL_DEVMEM=y`, `CONFIG_BUSYBOX_CONFIG_DEVMEM=y` (required by `/etc/init.d/rx23302-led`)
+  - `CONFIG_KERNEL_CC_OPTIMIZE_FOR_SIZE=y`, `CONFIG_ZLIB_OPTIMIZE_SPEED=y`, `CONFIG_TARGET_SQUASHFS_BLOCK_SIZE=1024`, `CONFIG_CCACHE=y`
+- **Tier 1 & Tier 2 Trims:**
+  - Tier 1 disabled: `apk-mbedtls`, `ca-bundle`, `libmbedtls`, `libustream-mbedtls`, `uclient-fetch`, `libuclient`, `zram-swap`, `kmod-zram`, `CONFIG_KERNEL_SWAP`
+  - Tier 2 disabled (headless SSH-only, DHCP/Static WAN): `ppp*`, `kmod-ppp*`, `kmod-slhc`, `kmod-lib-crc-ccitt`, `luci*`, `uhttpd*`, `rpcd*`, `cgi-io`, `liblucihttp*`, `ucode-mod-html`, `ucode-mod-log`, `libiwinfo*`
+- **Networking, Wi-Fi & Management Retained:** `dropbear`, `swconfig`, `firewall4` (`nftables` + `kmod-nft-offload`), `netifd`, `dnsmasq`, `odhcpd-ipv6only`, `odhcp6c`, `kmod-rtl8192cd`, `wifi-scripts`, `rtlmib`, `mtd`, `fwtool`
+- **Hardware Helpers:** `CONFIG_NVMEM=y`, `CONFIG_KERNEL_DEVMEM=y`, `CONFIG_BUSYBOX_CONFIG_DEVMEM=y` (required by `/etc/init.d/rx23302-led`)
 
-See [`reference/openwrt-rtl819x-rtl8197f-tenda_ac10_vg.manifest`](../reference/openwrt-rtl819x-rtl8197f-tenda_ac10_vg.manifest) for the complete list of all 105 installed packages and exact versions.
+See [`reference/openwrt-rtl819x-rtl8197f-tenda_ac10_vg.manifest`](../reference/openwrt-rtl819x-rtl8197f-tenda_ac10_vg.manifest) for the complete list of all 67 installed packages and exact versions.

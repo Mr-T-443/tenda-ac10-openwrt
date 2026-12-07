@@ -7,8 +7,8 @@
 1. **No Official Upstream `apk` Target/Kmod Repository:**
    `downloads.openwrt.org` does not build packages for `rtl819x/rtl8197f`. Any additional kernel modules (`kmod-*`) must be selected in `ac10_vg.diffconfig` and compiled into the firmware image.
 2. **8 MB SPI-NOR Flash Budget:**
-   - `kernel` (`mtd1`, 2.25 MiB): `~380 KiB` free.
-   - `rootfs` (`mtd2`, 3.56 MiB): `~116 KiB` free with full LuCI + `swconfig` + `zram-swap`. Adding large packages requires removing others or disabling LuCI.
+   - `kernel` (`mtd1`, 2.25 MiB): `~385 KiB` free (`1,964,258` B used).
+   - `rootfs` (`mtd2`, 3.56 MiB): `1,147 KiB` free (`2,560,002` B used) in the canonical Tier 2 lean headless build (compared to `~116 KiB` free with full LuCI + `zram-swap`).
    - `rootfs_data` (`mtd3`, 2.00 MiB JFFS2): `~1.9 MiB` free after first boot (`132 KiB` used).
 3. **Proprietary Realtek Wi-Fi Driver (`rtl8192cd` / WEXT):**
    - Uses Realtek's ported `RTK-8192FE-wlan-driver 3.8.0` via WEXT + `rtlmib` instead of upstream `mac80211`/`nl80211`.

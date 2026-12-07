@@ -11,39 +11,63 @@ CONFIG_USE_SSTRIP=y
 CONFIG_SSTRIP_DISCARD_TRAILING_ZEROES=y
 CONFIG_KERNEL_CC_OPTIMIZE_FOR_SIZE=y
 CONFIG_ZLIB_OPTIMIZE_SPEED=y
+CONFIG_TARGET_SQUASHFS_BLOCK_SIZE=1024
 CONFIG_FEED_luci=y
 CONFIG_FEED_packages=y
-CONFIG_PACKAGE_cgi-io=y
-CONFIG_PACKAGE_libiwinfo=y
-CONFIG_PACKAGE_libiwinfo-data=y
-CONFIG_PACKAGE_liblucihttp=y
-CONFIG_PACKAGE_liblucihttp-ucode=y
-CONFIG_PACKAGE_luci=y
-CONFIG_PACKAGE_luci-app-firewall=y
-CONFIG_PACKAGE_luci-base=y
-CONFIG_PACKAGE_luci-light=y
-CONFIG_PACKAGE_luci-mod-admin-full=y
-CONFIG_PACKAGE_luci-mod-network=y
-CONFIG_PACKAGE_luci-mod-status=y
-CONFIG_PACKAGE_luci-mod-system=y
-CONFIG_PACKAGE_luci-theme-bootstrap=y
-CONFIG_PACKAGE_rpcd=y
-CONFIG_PACKAGE_rpcd-mod-file=y
-CONFIG_PACKAGE_rpcd-mod-iwinfo=y
-CONFIG_PACKAGE_rpcd-mod-luci=y
-CONFIG_PACKAGE_rpcd-mod-rrdns=y
-CONFIG_PACKAGE_rpcd-mod-ucode=y
-CONFIG_PACKAGE_ucode-mod-html=y
-CONFIG_PACKAGE_ucode-mod-log=y
-CONFIG_PACKAGE_ucode-mod-nl80211=y
-CONFIG_PACKAGE_ucode-mod-rtnl=y
-CONFIG_PACKAGE_uhttpd=y
-CONFIG_PACKAGE_uhttpd-mod-ubus=y
+
+# --- Tier 1 trims: no runtime apk/mbedtls/ca-bundle/zram (no upstream rtl819x repo; 128 MB RAM) ---
+# CONFIG_PACKAGE_apk-mbedtls is not set
+# CONFIG_PACKAGE_apk-openssl is not set
+# CONFIG_PACKAGE_ca-bundle is not set
+# CONFIG_PACKAGE_libmbedtls is not set
+# CONFIG_PACKAGE_libustream-mbedtls is not set
+# CONFIG_PACKAGE_uclient-fetch is not set
+# CONFIG_PACKAGE_libuclient is not set
+# CONFIG_PACKAGE_zlib is not set
+# CONFIG_PACKAGE_usign is not set
+# CONFIG_PACKAGE_zram-swap is not set
+# CONFIG_PACKAGE_kmod-zram is not set
+# CONFIG_KERNEL_SWAP is not set
+
+# --- Tier 2 trims: drop PPPoE + headless SSH-only (no LuCI/uhttpd/rpcd/orphaned web libs) ---
+# CONFIG_PACKAGE_ppp is not set
+# CONFIG_PACKAGE_ppp-mod-pppoe is not set
+# CONFIG_PACKAGE_kmod-ppp is not set
+# CONFIG_PACKAGE_kmod-pppoe is not set
+# CONFIG_PACKAGE_kmod-pppox is not set
+# CONFIG_PACKAGE_kmod-slhc is not set
+# CONFIG_PACKAGE_kmod-lib-crc-ccitt is not set
+# CONFIG_PACKAGE_luci is not set
+# CONFIG_PACKAGE_luci-light is not set
+# CONFIG_PACKAGE_luci-base is not set
+# CONFIG_PACKAGE_luci-app-firewall is not set
+# CONFIG_PACKAGE_luci-app-package-manager is not set
+# CONFIG_PACKAGE_luci-proto-ipv6 is not set
+# CONFIG_PACKAGE_luci-proto-ppp is not set
+# CONFIG_PACKAGE_luci-mod-admin-full is not set
+# CONFIG_PACKAGE_luci-mod-network is not set
+# CONFIG_PACKAGE_luci-mod-status is not set
+# CONFIG_PACKAGE_luci-mod-system is not set
+# CONFIG_PACKAGE_luci-theme-bootstrap is not set
+# CONFIG_PACKAGE_uhttpd is not set
+# CONFIG_PACKAGE_uhttpd-mod-ubus is not set
+# CONFIG_PACKAGE_rpcd is not set
+# CONFIG_PACKAGE_rpcd-mod-file is not set
+# CONFIG_PACKAGE_rpcd-mod-iwinfo is not set
+# CONFIG_PACKAGE_rpcd-mod-luci is not set
+# CONFIG_PACKAGE_rpcd-mod-rrdns is not set
+# CONFIG_PACKAGE_rpcd-mod-ucode is not set
+# CONFIG_PACKAGE_cgi-io is not set
+# CONFIG_PACKAGE_liblucihttp is not set
+# CONFIG_PACKAGE_liblucihttp-ucode is not set
+# CONFIG_PACKAGE_ucode-mod-html is not set
+# CONFIG_PACKAGE_ucode-mod-log is not set
+# CONFIG_PACKAGE_libiwinfo is not set
+# CONFIG_PACKAGE_libiwinfo-data is not set
+
+# --- Core Networking (IPv4/IPv6/DNS/Firewall4), Wi-Fi (2.4/5 GHz), Switch & Hardware ---
 CONFIG_PACKAGE_wifi-scripts=y
 CONFIG_PACKAGE_swconfig=y
-CONFIG_PACKAGE_kmod-zram=y
-CONFIG_PACKAGE_zram-swap=y
-CONFIG_KERNEL_SWAP=y
 CONFIG_NVMEM=y
 CONFIG_KERNEL_DEVMEM=y
 CONFIG_BUSYBOX_CUSTOM=y

@@ -9,7 +9,7 @@ Complete, reproducible OpenWrt (`SNAPSHOT r35727-82e2e4f492`, Linux `6.18.41`) p
 | Subsystem | Verified Hardware |
 |---|---|
 | **SoC / CPU** | Realtek `RTL8197F-VG`, MIPS 24Kc V8.5 (`mipsel_24kc`), 1 core |
-| **RAM** | 128 MB DDR2 (`121,776 KiB` kernel available + `60 MiB` ZRAM swap) |
+| **RAM** | 128 MB DDR2 (canonical Tier 2 lean profile omits ZRAM swap; `zram-swap` optional) |
 | **Flash** | 8 MB Bohong/Boya `BH25Q64` SPI-NOR (JEDEC `0x684017`, `SPI_NOR_SKIP_SFDP`) |
 | **External Switch** | Realtek `RTL8367RB-VB` (Chip ID `0x6367`, Ver `0x0020`, `switch0` via bit-banged SMI) |
 | **Switch Ports** | LAN `0 1 2 3 6t` (VLAN `9`, FID `0`) · WAN `4 6t` (VLAN `8`, FID `1`) · CPU `6` (1000baseT RGMII) |
@@ -41,7 +41,9 @@ tenda-ac10-openwrt/
 ├── versions.sh                          # Pinned OpenWrt, feeds, and rtl819x base commits
 ├── docs/                                # Full topic-based documentation (01–09)
 ├── scripts/
-│   ├── build-ac10.sh                    # One-command reproducible firmware build
+│   ├── ac10-assemble-build.sh           # Idempotent canonical Tier 2 assembly & build script
+│   ├── ac10-verify-artifacts.sh         # Automated pre-flash image, DTB & SquashFS verifier
+│   ├── build-ac10.sh                    # Standalone reproducible firmware build
 │   └── verify-router.sh                 # Live SSH hardware/network verification check
 ├── overlay/                             # Exact Tenda AC10 OpenWrt tree overlay files
 │   ├── package/base-files/files/lib/upgrade/{do_stage2,stage2}
@@ -64,10 +66,11 @@ tenda-ac10-openwrt/
 ```bash
 git clone git@github.com:Mr-T-443/tenda-ac10-openwrt.git
 cd tenda-ac10-openwrt
-./scripts/build-ac10.sh
+./scripts/ac10-assemble-build.sh
+./scripts/ac10-verify-artifacts.sh ./openwrt
 ```
 
-See [`docs/02-build-environment.md`](docs/02-build-environment.md) for host prerequisites and [`docs/04-reproducible-build.md`](docs/04-reproducible-build.md) for build options and verification.
+The default `ac10_vg.diffconfig` builds the **canonical Tier 2 lean (headless SSH-only)** profile (`67` packages, `2,560,002` B `rootfs.bin`, `1,147 KiB` free in `mtd2`). See [`docs/02-build-environment.md`](docs/02-build-environment.md) for host prerequisites and [`docs/04-reproducible-build.md`](docs/04-reproducible-build.md) for build options and verification.
 
 ## Attribution & Upstream Base
 

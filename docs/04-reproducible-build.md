@@ -15,17 +15,20 @@ cd tenda-ac10-openwrt
 # Optional: reuse shared dl/ and .ccache/ directories
 SHARED_DL="$HOME/openwrt/dl" \
 SHARED_CCACHE="$HOME/openwrt/.ccache" \
-./scripts/build-ac10.sh
+./scripts/ac10-assemble-build.sh
+
+# Run full automated pre-flash verification
+./scripts/ac10-verify-artifacts.sh ./openwrt
 ```
 
-What `scripts/build-ac10.sh` performs automatically:
+What `scripts/ac10-assemble-build.sh` (or `scripts/build-ac10.sh`) performs automatically:
 1. Clones `rastral-null/openwrt-ts7022` at pinned commit `04eda80`.
 2. Clones `openwrt/openwrt` at pinned commit `82e2e4f492d58b5b6afaf5b55d8286c58da9c224`.
-3. Copies the `openwrt-ts7022` base overlay, then applies this repository's `overlay/` on top.
-4. Enforces `chmod 755` on `do_stage2`, `stage2`, `ac10-full-image.py`, and `ac10-tftp-image.py`.
-5. Applies `patches/openwrt-upstream.patch`.
+3. Applies `patches/openwrt-upstream.patch` cleanly (dry-run checked first).
+4. Copies the `openwrt-ts7022` base overlay, then applies this repository's `overlay/` on top and enforces `chmod 755` on `do_stage2`, `stage2`, `ac10-full-image.py`, and `ac10-tftp-image.py`.
+5. Validates all AC10 source invariants (DTS, Flash ID, MAC parsers, pinmux, `RAMFS_COPY_*`).
 6. Configures pinned `packages` and `luci` feeds, runs `feeds update -a` and `feeds install -a`.
-7. Copies `target/linux/rtl819x/ac10_vg.diffconfig` -> `.config`, runs `make defconfig`.
+7. Copies `target/linux/rtl819x/ac10_vg.diffconfig` -> `.config`, runs `make defconfig`, and verifies `DEFCONFIG_INVARIANTS_OK`.
 8. Downloads tarballs and compiles (`make -j$(($(nproc)+1))`).
 
 ---
@@ -99,26 +102,32 @@ make -j5 target/linux/{compile,install}
 
 ---
 
-## 4. Output Artifacts & Verified Checksums
+## 4. Output Artifacts & Verified Checksums (Canonical Tier 2 Lean Build)
 
-Output directory: `build-ac10/bin/targets/rtl819x/rtl8197f/`
+Output directory: `openwrt/bin/targets/rtl819x/rtl8197f/`
 
-| Artifact | Size (Bytes) | Verified SHA-256 (`2026-12-07 19:01` Build) | Purpose |
+| Artifact | Size (Bytes) | Verified SHA-256 (`2026-12-07` Tier 2 Lean Build) | Purpose |
 |---|---:|---|---|
-| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-sysupgrade.bin` | `5,976,333` | `56a598c6f741e40783df08f27eb4b4d5545ba9d7ce7e465661f62b863c7a3a39` | Routine SSH / LuCI upgrade (`full.bin` + `fwtool` metadata) |
-| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-tftp-factory.bin` | `5,976,066` | `259f65c3d7379f3dce5eaa0486c4ede4ce6990f3e4fc2b13ce75b1727e81924b` | First-time install / TFTP recovery at `192.168.1.6` (single-segment `cs6c`) |
-| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-full.bin` | `5,976,066` | `3d3c008bcaf7f593e5384367e2c9eb00c5ba147cab1a43e3b98aed264d80747a` | Raw combined `kernel` (`0x240000`) + `rootfs` starting at flash `0x30000` |
-| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-kernel.bin` | `1,979,170` | `4e138bd77f48432d4ee1574fbe1a5d9b653609b6d10cc6fd936b16eafe805f60` | Standalone `cs6c` kernel + DTB for `mtd1` (`380 KiB` free in `kernel` partition) |
-| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-rootfs.bin` | `3,616,770` | `98685602bdcc0180e8104b63b429f6a213cfa1d239e64a95f83e9814a5df970f` | Checksummed SquashFS for `mtd2` (`116 KiB` free in `rootfs` partition) |
-| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-initramfs-kernel.bin` | `5,425,026` | See [`reference/sha256sums.txt`](../reference/sha256sums.txt) | RAM-bootable initramfs image (`LZMA_TEXT_START=0x82000000`) |
+| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-sysupgrade.bin` | `4,919,565` | `38d002e6878084106bd2eecc3441caa242432175c97ae79b492163c3efe5ad87` | Routine SSH upgrade (`full.bin` + `fwtool` metadata) |
+| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-tftp-factory.bin` | `4,919,298` | `45dcbc8b2aa2a5b99ca86667a776ded87c442f8e72a91246e4bc98888b368c96` | First-time install / TFTP recovery at `192.168.1.6` (single-segment `cs6c`, `ram_end=0x80eb0ff2`) |
+| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-full.bin` | `4,919,298` | `6bffbaddc5083070698319f8ab50d20705d43d51484dfc1be2c4a147c488860b` | Raw combined `kernel` (`0x240000`) + `rootfs` starting at flash `0x30000` |
+| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-kernel.bin` | `1,964,258` | `c2fc6faccc492349b03c8ac09e8cf10b6f7dc74702f391241aa59d0f475ddb66` | Standalone `cs6c` kernel + DTB for `mtd1` (`385 KiB` free in `kernel` partition) |
+| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-rootfs.bin` | `2,560,002` | `f47898ee7f89ef029d8707016b8555a77372f82697b0d6b67ee6915bded5958c` | Checksummed SquashFS for `mtd2` (`1,147 KiB` free in `rootfs` partition) |
+| `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-initramfs-kernel.bin` | `4,400,386` | `80535b6b478c33f714648c53526fb604c590a18577c6591862c3b70cbb289bac` | RAM-bootable initramfs image (`LZMA_TEXT_START=0x82000000`) |
 
-> **Note on `platform.sh` `RAMFS_COPY_*` Safeguard:** The `56a598c6...` SHA-256 above corresponds to the `2026-12-07 19:01` image (which contains the `0755` `do_stage2` fix and is verified live on hardware). The extra `RAMFS_COPY_BIN`/`RAMFS_COPY_DATA` lines were subsequently added to `overlay/target/linux/rtl819x/base-files/lib/upgrade/platform.sh`; rebuilding from this repository will produce a slightly different `rootfs`/`sysupgrade`/`tftp-factory` SHA-256 with identical `kernel.bin` (`4e138bd7...`).
+> **Comparison vs. Earlier 113-Package LuCI Build:** `rootfs.bin` shrunk from `3,616,770` B (`116 KiB` free) to `2,560,002` B (**`-1,056,768` B / `-1,032 KiB`**, yielding `1,175,550` B / `1,147 KiB` free in `mtd2`). The earlier live-verified LuCI image had `sysupgrade.bin` SHA-256 `56a598c6f741e40783df08f27eb4b4d5545ba9d7ce7e465661f62b863c7a3a39` (`kernel.bin` `4e138bd7...`).
 
 ---
 
 ## 5. Pre-Flash Image Verification Checklist
 
-Always validate freshly built images **before** transferring to the router:
+Run the automated verifier (checks artifact sizes, partition bounds, `cs6c` headers, `sum16 == 0`, `fwtool` metadata, 18 decompiled DTB invariants, SquashFS `0755` `do_stage2`, AC10 scripts, and Tier 1/2 trims):
+
+```bash
+./scripts/ac10-verify-artifacts.sh ./openwrt
+```
+
+Or inspect manually:
 
 ```bash
 cd build-ac10
