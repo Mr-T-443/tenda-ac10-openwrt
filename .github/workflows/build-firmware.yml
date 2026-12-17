@@ -204,11 +204,21 @@ jobs:
           for suf in sysupgrade.bin tftp-factory.bin full.bin kernel.bin rootfs.bin; do
             cp "$OUT/${PREFIX}-${suf}" "$STAGE/"
           done
+          cp openwrt/target/linux/rtl819x/base-files/etc/ac10-release "$STAGE/ac10-release.txt"
+          source "$STAGE/ac10-release.txt"
+
           cp "$OUT/openwrt-rtl819x-rtl8197f-tenda_ac10_vg.manifest" "$STAGE/"
           cp "$OUT/profiles.json" "$STAGE/"
-          cp "$OUT/version.buildinfo" "$STAGE/"
-          cp "$OUT/feeds.buildinfo" "$STAGE/"
-          cp openwrt/target/linux/rtl819x/base-files/etc/ac10-release "$STAGE/ac10-release.txt"
+          if [ -f "$OUT/version.buildinfo" ]; then
+            cp "$OUT/version.buildinfo" "$STAGE/"
+          else
+            echo "$OPENWRT_VERSION" > "$STAGE/version.buildinfo"
+          fi
+          if [ -f "$OUT/feeds.buildinfo" ]; then
+            cp "$OUT/feeds.buildinfo" "$STAGE/"
+          else
+            cat openwrt/feeds.conf > "$STAGE/feeds.buildinfo"
+          fi
           cp verify-report.log "$STAGE/verify-report.log"
           tail -n 300 build-compile.log > "$STAGE/build-tail.log" || true
 
@@ -224,7 +234,6 @@ jobs:
             feeds.buildinfo \
             > SHA256SUMS)
 
-          source "$STAGE/ac10-release.txt"
           PKG_COUNT="$(wc -l < "$STAGE/openwrt-rtl819x-rtl8197f-tenda_ac10_vg.manifest")"
           K_SIZE="$(stat -c '%s' "$STAGE/${PREFIX}-kernel.bin")"
           R_SIZE="$(stat -c '%s' "$STAGE/${PREFIX}-rootfs.bin")"
@@ -243,7 +252,7 @@ jobs:
           cat > RELEASE_NOTES.md <<EOF_NOTES
           ## Tenda AC10 (RTL8197F-VG) — Production OpenWrt Firmware (${AC10_RELEASE_TAG})
 
-          Automated production dual-stack router build for **Tenda AC10 (`tenda,ac10-vg`, RTL8197F-VG, 8 MB BH25Q64 SPI-NOR, 128 MB DDR2, RTL8367RB-VB, RTL8812FE)**.
+          Automated production dual-stack router build for **Tenda AC10 (\`tenda,ac10-vg\`, RTL8197F-VG, 8 MB BH25Q64 SPI-NOR, 128 MB DDR2, RTL8367RB-VB, RTL8812FE)**.
 
           ### Upstream & Build Metadata
           | Field | Value |

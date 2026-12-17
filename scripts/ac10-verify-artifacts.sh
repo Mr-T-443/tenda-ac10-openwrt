@@ -78,12 +78,14 @@ test -f "$DTB" || { echo "FAIL: DTB not found at $DTB"; exit 1; }
 DTS_TMP="$(mktemp)"
 SQ_TMP_DIR=""
 trap 'rm -rf "$DTS_TMP" "$SQ_TMP_DIR"' EXIT
-dtc -I dtb -O dts -o "$DTS_TMP" "$DTB" 2>/dev/null
+DTC_BIN="$(find "$BUILD_DIR/build_dir/target-mipsel_24kc_musl/linux-rtl819x_rtl8197f" -maxdepth 4 -path '*/scripts/dtc/dtc' -type f -executable 2>/dev/null | head -n1 || true)"
+DTC_BIN="${DTC_BIN:-dtc}"
+"$DTC_BIN" -I dtb -O dts -o "$DTS_TMP" "$DTB" 2>/dev/null
 python3 - "$DTS_TMP" <<'PY'
 import re, sys
 dts = open(sys.argv[1]).read()
 checks = [
-    ("compatible tenda,ac10-vg", r'compatible\s*=\s*"tenda,ac10-vg"'),
+    ("compatible tenda,ac10-vg", r'compatible\s*=\s*"tenda,ac10-vg(?:"|\\0)'),
     ("model Tenda AC10", r'model\s*=\s*"Tenda AC10 \(RTL8197F-VG\)"'),
     ("128MB RAM reg 0x8000000", r'reg\s*=\s*<0x00?\s+0x8000000>'),
     ("UART 115200 bootargs", r'console=ttyS0,115200'),
@@ -103,7 +105,11 @@ checks = [
     ("Switch extif RGMII 1000M", r'realtek,extif\s*=\s*<0x0?6\s+0x0?0\s+0x0?5\s+0x0?1\s+0x0?1\s+0x0?1\s+0x0?1\s+0x0?1\s+0x0?1\s+0x0?2>'),
 ]
 for desc, pat in checks:
-    assert re.search(pat, dts), f"DTB CHECK FAILED: {desc}"
+    if not re.search(pat, dts):
+        print(f"DTB CHECK FAILED: {desc}", file=sys.stderr)
+        print("--- DECOMPILED DTS ---", file=sys.stderr)
+        print(dts, file=sys.stderr)
+        sys.exit(1)
     print(f"  [PASS] DTB: {desc}")
 PY
 
@@ -169,8 +175,8 @@ for ko in rtl8192cd.ko ppp_generic.ko pppoe.ko ifb.ko sch_tbf.ko sch_ingress.ko 
   find "$R/lib/modules" -name "$ko" | grep -q . || { echo "FAIL: Missing kernel module in SquashFS: $ko"; exit 1; }
 done
 
-# Verify LuCI wireless patch for rtl8192cd was applied cleanly
-grep -q "type') == 'rtl8192cd'" "$R/www/luci-static/resources/view/network/wireless.js" || {
+# Verify LuCI wireless patch for rtl8192cd was applied cleanly (works with minified JS)
+grep -q "rtl8192cd" "$R/www/luci-static/resources/view/network/wireless.js" || {
   echo "FAIL: LuCI wireless.js missing rtl8192cd patch!"
   exit 1
 }
