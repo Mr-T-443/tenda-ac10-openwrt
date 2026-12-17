@@ -228,9 +228,10 @@ for absent in usr/bin/apk usr/bin/usign usr/sbin/ustp etc/init.d/zram; do
   fi
 done
 ! find "$R/lib/modules" -name 'zram.ko' | grep -q . || { echo "FAIL: zram.ko unexpectedly present"; exit 1; }
+! find "$R" \( -name '*.orig' -o -name '*.rej' \) | grep -q . || { echo "FAIL: Leftover patch .orig/.rej files found in SquashFS"; exit 1; }
 
 echo "=== 5. Top 20 Largest Uncompressed Files in SquashFS (Flash Budget Audit) ==="
-find "$R" -type f -printf '  %10s  %P\n' | sort -nr | head -n 20
+find "$R" -type f -printf '  %10s  %P\n' | sort -nr | awk 'NR<=20'
 
 echo "  [PASS] SquashFS: IPv4/IPv6, PPPoE, mDNS (umdns), LuCI (with rtl8192cd patch), tc+police+IFB QoS, ac10-sysupgrade, shell syntax (16 scripts), and do_stage2 ($(stat -c '%a' "$R/lib/upgrade/do_stage2")) verified!"
 echo "=== ALL PRE-FLASH VERIFICATIONS PASSED ==="

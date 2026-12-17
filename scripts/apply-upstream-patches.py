@@ -136,6 +136,22 @@ def patch_include_feeds_mk(root: Path) -> None:
     print("  [PATCHED] include/feeds.mk: removed dead per-target packages.adb entry for out-of-tree rtl819x")
 
 
+def patch_include_rootfs_mk(root: Path) -> None:
+    p = root / "include/rootfs.mk"
+    text = p.read_text(encoding="utf-8")
+    if "-name '*.orig'" in text:
+        print("  [OK] include/rootfs.mk: *.orig/*.rej rootfs cleanup already present")
+        return
+
+    old_line = "@-find $(1) -name .svn -o -name .git -o -name '.#*' | $(XARGS) rm -rf"
+    new_line = "@-find $(1) \\( -name .svn -o -name .git -o -name '.#*' -o -name '*.orig' -o -name '*.rej' \\) | $(XARGS) rm -rf"
+    if old_line not in text:
+        fail(f"Could not find rootfs cleanup anchor in {p}")
+
+    p.write_text(text.replace(old_line, new_line, 1), encoding="utf-8")
+    print("  [PATCHED] include/rootfs.mk: strip leftover patch *.orig/*.rej files from rootfs")
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         fail(f"Usage: {sys.argv[0]} <openwrt_build_dir>")
@@ -150,6 +166,7 @@ def main() -> None:
     patch_iwinfo_makefile(root)
     patch_tools_makefile(root)
     patch_include_feeds_mk(root)
+    patch_include_rootfs_mk(root)
     print("ALL_UPSTREAM_PATCHES_OK")
 
 
