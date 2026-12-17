@@ -10,9 +10,9 @@ Because `rtl819x/rtl8197f` is an out-of-tree target built around **Linux `6.18`*
 
 | Component | Repository | Monthly CI (`latest`) | Pinned Fallback (`versions.sh`) |
 |---|---|---|---|
-| **OpenWrt Core** | `https://github.com/openwrt/openwrt.git` | `main` HEAD (gated on `kernel-6.18`) | `82e2e4f492d58b5b6afaf5b55d8286c58da9c224` (`6.18.41`) |
-| **Packages Feed** | `openwrt/packages.git` | `master` HEAD | `712ee13a837449fd91b5279048303d3a790d691b` |
-| **LuCI Feed** | `openwrt/luci.git` | `master` HEAD | `4c0a4eda5ea17f9e81fc860366d7d04ce3c21b8e` |
+| **OpenWrt Core** | `https://github.com/openwrt/openwrt.git` | `main` HEAD (gated on `kernel-6.18`) | `c943fbc8b7ceb5f01c05da382a099eb99f75f883` (`6.18.68`) |
+| **Packages Feed** | `openwrt/packages.git` | `master` HEAD | `e25cf0dccfcb25656b72f7f4e69868ee5e84da3c` |
+| **LuCI Feed** | `openwrt/luci.git` | `master` HEAD | `00ed8fab65c7da9ed720dbdf524ddca5b6d310fe` |
 | **RTL819x Base Overlay** | `rastral-null/openwrt-ts7022.git` | Pinned (`ac3debf`) | `ac3debffc148f6e986d90aa6bb17bd9c53ac6fe9` |
 | **Tenda AC10 Overlay** | This repository (`overlay/`) | Applied on top of base | Applied on top of base |
 
@@ -60,7 +60,9 @@ Instead of relying on a fragile monolithic `git apply`, `scripts/apply-upstream-
 ### Justified Removals & Flash Optimizations (8 MB SPI-NOR / 128 MB DDR2)
 | Setting / Removal | Technical Justification |
 |---|---|
-| `# CONFIG_PACKAGE_apk-mbedtls is not set`, `# CONFIG_PACKAGE_luci-app-package-manager is not set`, `# CONFIG_PACKAGE_zlib is not set` | Official `downloads.openwrt.org` publishes no `rtl819x/rtl8197f` kmod/target repository; all required packages are built directly into SquashFS and updated atomically via monthly releases (`LuCI` / `ac10-sysupgrade`). Frees ~250–320 KiB in the 3,648 KiB `mtd2` rootfs partition while retaining `uclient-fetch` + `libustream-mbedtls` + `ca-bundle` for HTTPS upgrades. |
+| `# CONFIG_PACKAGE_apk-mbedtls is not set`, `# CONFIG_PACKAGE_luci-app-package-manager is not set`, `# CONFIG_PACKAGE_zlib is not set`, `# CONFIG_SIGNED_PACKAGES is not set`, `# CONFIG_SIGNATURE_CHECK is not set` | Official `downloads.openwrt.org` publishes no `rtl819x/rtl8197f` kmod/target repository; all required packages are built directly into SquashFS and updated atomically via verified GitHub Releases (`LuCI` / `ac10-sysupgrade`). Removes dead-weight runtime `apk`, `usign`, `openwrt-keyring`, and `zlib` while keeping `uclient-fetch` + `libustream-mbedtls` + `ca-bundle` for HTTPS upgrades. |
+| `# CONFIG_DROPBEAR_LEGACY_COMPAT is not set`, `# CONFIG_MBEDTLS_DES_C/CMAC_C/NIST_KW_C/PSK/SECP256K1/SECP521R1 is not set` | Removes obsolete/weak SSH (CBC/3DES/SHA-1) and unused TLS algorithms while retaining full modern TLS 1.2 + TLS 1.3 (`AES-GCM`, `ECDHE-RSA/ECDSA`, `P-256`/`P-384`/`X25519`) for GitHub HTTPS — improves security and increases `mtd2` flash headroom. |
+| `CONFIG_LUCI_JSMIN=y`, `CONFIG_LUCI_CSSTIDY=y`, `CONFIG_LUCI_UTMIN=y` | Ensures LuCI JS, CSS, and ucode templates remain minified across upstream builds. |
 | `# CONFIG_PACKAGE_zram-swap is not set`, `# CONFIG_PACKAGE_kmod-zram is not set`, `# CONFIG_KERNEL_SWAP is not set` | Hardware has `128 MB` DDR2 with `>50 MiB` free idle and `0 KiB` swap usage in live testing; removing swap saves both `mtd1` kernel space and `mtd2` rootfs space. |
 | `# CONFIG_PACKAGE_ustp is not set` | Spanning Tree Protocol daemon is unnecessary on a single-switch home/SOHO router and saves flash + runtime RAM. |
 | `CONFIG_TARGET_SQUASHFS_BLOCK_SIZE=1024` + `-Os` / `MIPS16` / `GC_SECTIONS` / `SSTRIP` | Maximizes SquashFS compression ratio so the full router + LuCI + PPPoE + mDNS + `tc` stack fits comfortably inside `mtd2` (`3,648 KiB`) with healthy headroom for future monthly snapshots. |

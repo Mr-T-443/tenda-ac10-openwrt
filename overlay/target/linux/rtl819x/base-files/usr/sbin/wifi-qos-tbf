@@ -1,13 +1,13 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# Lightweight per-SSID / per-interface QoS speed limiter for Tenda AC10 (MIPS 24Kc).
+# Lightweight per-SSID / per-interface QoS speed limiter for Tenda AC10 (MIPS 24Kc, HZ=100).
 #
 # Default mode (lowest CPU overhead on MIPS):
 #   - Egress  (client download on wlanX): TBF + fq_codel leaf
 #   - Ingress (client upload   on wlanX): tc ingress police (zero IFB overhead)
 #
 # Optional --ifb mode (smoother upload shaping when CPU headroom permits):
-#   - Ingress redirected via act_mirred -> ifb_<iface> -> TBF + fq_codel
+#   - Ingress redirected via act_mirred -> ifb device -> TBF + fq_codel
 #
 # Usage:
 #   wifi-qos-tbf apply <iface> <down_mbit> <up_mbit> [--ifb [ifb_dev]]
@@ -18,13 +18,47 @@ set -eu
 cmd="${1:-}"
 iface="${2:-}"
 
+is_pos_int() {
+	case "${1:-}" in
+		''|*[!0-9]*) return 1 ;;
+		*) [ "$1" -gt 0 ] ;;
+	esac
+}
+
 calc_burst_kb() {
+	# OpenWrt MIPS Linux 6.18 runs at CONFIG_HZ=100 (10 ms tick).
+	# TBF requires burst >= rate / HZ (1.25 KiB per Mbit/s at 100 Hz) to avoid
+	# artificial throughput starvation; use 2 KiB per Mbit/s (~16 ms), clamped [16k, 512k].
 	local rate_mbit="$1" burst
-	# ~2 ms burst at line rate, clamped to [16k, 256k]
-	burst=$(( rate_mbit * 250 / 1000 ))
+	burst=$(( rate_mbit * 2 ))
 	[ "$burst" -lt 16 ] && burst=16
-	[ "$burst" -gt 256 ] && burst=256
+	[ "$burst" -gt 512 ] && burst=512
 	echo "${burst}k"
+}
+
+ensure_ifb() {
+	local dev="$1"
+	if ip link show "$dev" >/dev/null 2>&1; then
+		ip link set "$dev" up
+		echo "$dev"
+		return 0
+	fi
+	if ip link add "$dev" type ifb 2>/dev/null; then
+		ip link set "$dev" up
+		echo "$dev"
+		return 0
+	fi
+	# Fallback to pre-created kernel IFB device (ifb0/ifb1) if BusyBox ip lacks 'link add type ifb'
+	for cand in ifb0 ifb1; do
+		if ip link show "$cand" >/dev/null 2>&1; then
+			ip link set "$cand" up
+			echo "WARN: 'ip link add $dev type ifb' unavailable; falling back to $cand" >&2
+			echo "$cand"
+			return 0
+		fi
+	done
+	echo "ERROR: Could not create or find IFB interface ($dev). Use default police mode (omit --ifb)." >&2
+	return 1
 }
 
 case "$cmd" in
@@ -40,9 +74,13 @@ case "$cmd" in
 			mode="ifb"
 			ifb="$5"
 		fi
-		[ -n "$iface" ] && [ -n "$down" ] && [ -n "$up" ] || {
+		[ -n "$iface" ] && is_pos_int "$down" && is_pos_int "$up" || {
 			echo "Usage: $0 apply <iface> <down_mbit> <up_mbit> [--ifb [ifb_dev]]" >&2
 			exit 2
+		}
+		[ -d "/sys/class/net/$iface" ] || {
+			echo "ERROR: Network interface '$iface' does not exist." >&2
+			exit 1
 		}
 
 		down_burst="$(calc_burst_kb "$down")"
@@ -60,17 +98,17 @@ case "$cmd" in
 		# Client upload cap (ingress on wlanX)
 		tc qdisc add dev "$iface" handle ffff: ingress
 		if [ "$mode" = "ifb" ]; then
-			ip link show "$ifb" >/dev/null 2>&1 || ip link add "$ifb" type ifb
-			ip link set "$ifb" up
+			ifb="$(ensure_ifb "$ifb")"
+			tc qdisc del dev "$ifb" root 2>/dev/null || true
 			tc filter add dev "$iface" parent ffff: protocol all u32 match u32 0 0 \
 				action mirred egress redirect dev "$ifb"
 			tc qdisc add dev "$ifb" root handle 1: tbf rate "${up}mbit" burst "$up_burst" latency 50ms
 			tc qdisc add dev "$ifb" parent 1:1 handle 10: fq_codel 2>/dev/null || true
-			echo "Applied TBF+fq_codel QoS on $iface: down=${down}mbit, up=${up}mbit (via $ifb)"
+			echo "Applied TBF+fq_codel QoS on $iface: down=${down}mbit (burst $down_burst), up=${up}mbit (burst $up_burst via $ifb)"
 		else
 			tc filter add dev "$iface" parent ffff: protocol all u32 match u32 0 0 \
 				police rate "${up}mbit" burst "$up_burst" drop flowid :1
-			echo "Applied TBF+fq_codel/police QoS on $iface: down=${down}mbit, up=${up}mbit (low-CPU police)"
+			echo "Applied TBF+fq_codel/police QoS on $iface: down=${down}mbit (burst $down_burst), up=${up}mbit (burst $up_burst, low-CPU police)"
 		fi
 		;;
 	clear)
@@ -79,7 +117,10 @@ case "$cmd" in
 		tc qdisc del dev "$iface" root 2>/dev/null || true
 		tc qdisc del dev "$iface" ingress 2>/dev/null || true
 		tc qdisc del dev "$ifb" root 2>/dev/null || true
-		ip link del "$ifb" 2>/dev/null || true
+		case "$ifb" in
+			ifb0|ifb1) ;;
+			*) ip link del "$ifb" 2>/dev/null || true ;;
+		esac
 		echo "Cleared QoS on $iface ($ifb)"
 		;;
 	status)

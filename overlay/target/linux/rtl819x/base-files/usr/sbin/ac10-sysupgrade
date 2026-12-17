@@ -4,8 +4,9 @@
 #
 # Because rtl819x/rtl8197f is an out-of-tree OpenWrt target not hosted on upstream
 # sysupgrade.openwrt.org (ASU), this helper provides an equivalent safe workflow:
-#   - Queries GitHub Releases for Mr-T-443/tenda-ac10-openwrt
-#   - Downloads sysupgrade.bin + SHA256SUMS over HTTPS into /tmp
+#   - Queries GitHub Releases for Mr-T-443/tenda-ac10-openwrt over verified HTTPS
+#   - Checks free /tmp RAM and MTD partition layout before downloading/flashing
+#   - Downloads sysupgrade.bin + SHA256SUMS into /tmp/ac10-upgrade
 #   - Verifies SHA-256 checksum, fwtool metadata (sysupgrade -T), and do_stage2 (+x)
 #   - Preserves existing UCI configuration (/etc/config/*) by default during sysupgrade
 #
@@ -21,6 +22,7 @@ ASSET_BIN="openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-sysupgrade.bin"
 ASSET_SUMS="SHA256SUMS"
 WORK_DIR="/tmp/ac10-upgrade"
 RELEASE_FILE="/etc/ac10-release"
+FETCH_TIMEOUT="30"
 
 [ -f "$RELEASE_FILE" ] && . "$RELEASE_FILE"
 REPO="${GITHUB_REPO:-$REPO}"
@@ -29,14 +31,30 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 
 fetch_api() {
 	uclient-fetch -qO - \
+		--timeout="$FETCH_TIMEOUT" \
+		--user-agent="tenda-ac10-openwrt" \
 		--header="Accept: application/vnd.github+json" \
-		--header="User-Agent: tenda-ac10-openwrt" \
-		"$1" || die "Failed to fetch $1 (check WAN/DNS/HTTPS connectivity)"
+		"$1" || die "Failed to fetch $1 (verify WAN connectivity, DNS, and system clock/NTP)"
 }
 
 fetch_file() {
-	uclient-fetch -qO "$2" --header="User-Agent: tenda-ac10-openwrt" "$1" || \
-		die "Failed to download $1"
+	uclient-fetch -qO "$2" \
+		--timeout="$FETCH_TIMEOUT" \
+		--user-agent="tenda-ac10-openwrt" \
+		"$1" || die "Failed to download $1 (verify WAN connectivity, DNS, and system clock/NTP)"
+}
+
+check_tmp_space() {
+	local avail_kb
+	avail_kb="$(df -k /tmp | awk 'NR==2 {print $4}')"
+	[ -n "$avail_kb" ] && [ "$avail_kb" -ge 10240 ] || \
+		die "Insufficient free space in /tmp (${avail_kb:-0} KiB available; need >= 10240 KiB)"
+}
+
+check_mtd_layout() {
+	for part in '"kernel"' '"rootfs"' '"rootfs_data"'; do
+		grep -q "$part" /proc/mtd || die "Expected MTD partition $part missing in /proc/mtd; aborting."
+	done
 }
 
 get_release_json() {
@@ -60,7 +78,7 @@ cmd_check() {
 	if [ "${AC10_RELEASE_TAG:-}" = "$tag" ]; then
 		echo "Status: Up to date."
 	else
-		echo "Status: Update available! Run 'ac10-sysupgrade upgrade' (or download '$ASSET_BIN' for LuCI)."
+		echo "Status: Update available! Run 'ac10-sysupgrade upgrade' (or flash '$ASSET_BIN' via LuCI)."
 	fi
 }
 
@@ -80,6 +98,8 @@ cmd_list() {
 
 cmd_download() {
 	local tag="${1:-latest}" json rtag bin_url sums_url expected actual
+	check_tmp_space
+
 	json="$(get_release_json "$tag")"
 	rtag="$(printf '%s' "$json" | jsonfilter -e '@.tag_name' 2>/dev/null || true)"
 	[ -n "$rtag" ] || die "Release '$tag' not found in ${REPO}."
@@ -98,13 +118,21 @@ cmd_download() {
 	echo "Downloading ${ASSET_BIN} from release ${rtag}..."
 	fetch_file "$bin_url" "$WORK_DIR/$ASSET_BIN"
 
+	[ -s "$WORK_DIR/$ASSET_BIN" ] || { rm -rf "$WORK_DIR"; die "Downloaded image is empty."; }
+
 	expected="$(grep " ${ASSET_BIN}\$" "$WORK_DIR/$ASSET_SUMS" | awk '{print $1}' | head -n1)"
-	[ -n "$expected" ] || die "${ASSET_BIN} checksum missing from ${ASSET_SUMS}."
+	[ -n "$expected" ] || { rm -rf "$WORK_DIR"; die "${ASSET_BIN} checksum missing from ${ASSET_SUMS}."; }
 	actual="$(sha256sum "$WORK_DIR/$ASSET_BIN" | awk '{print $1}')"
-	[ "$expected" = "$actual" ] || die "SHA-256 mismatch! expected=$expected actual=$actual"
+	if [ "$expected" != "$actual" ]; then
+		rm -rf "$WORK_DIR"
+		die "SHA-256 mismatch! expected=$expected actual=$actual"
+	fi
 	echo "[PASS] SHA-256 verified: $actual"
 
-	sysupgrade -T "$WORK_DIR/$ASSET_BIN" || die "sysupgrade -T image validation failed!"
+	if ! sysupgrade -T "$WORK_DIR/$ASSET_BIN"; then
+		rm -rf "$WORK_DIR"
+		die "sysupgrade -T image validation failed!"
+	fi
 	echo "[PASS] sysupgrade -T metadata & board compatibility verified"
 	echo "Verified image ready at: $WORK_DIR/$ASSET_BIN"
 }
@@ -118,6 +146,7 @@ cmd_upgrade() {
 		esac
 	done
 
+	check_mtd_layout
 	cmd_download "$tag"
 
 	# Guard against legacy pre-fix images where do_stage2 lost +x

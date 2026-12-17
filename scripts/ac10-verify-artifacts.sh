@@ -45,7 +45,10 @@ rd = open(os.path.join(out_dir, f"{prefix}-rootfs.bin"), "rb").read()
 assert rd[:4] in (b"hsqs", b"sqsh"), f"bad rootfs magic: {rd[:4]!r}"
 assert len(rd) <= ROOTFS_PART, f"rootfs overflow: {len(rd)} > {ROOTFS_PART}"
 assert sum16(rd) == 0, "rootfs sum16 != 0"
-print(f"  [PASS] rootfs.bin: magic={rd[:4].decode()} sum16=0x0000 free={ROOTFS_PART-len(rd)} B ({(ROOTFS_PART-len(rd))//1024} KiB)")
+rfree_kib = (ROOTFS_PART - len(rd)) // 1024
+print(f"  [PASS] rootfs.bin: magic={rd[:4].decode()} sum16=0x0000 free={ROOTFS_PART-len(rd)} B ({rfree_kib} KiB)")
+if rfree_kib < 64:
+    print(f"  [WARN] mtd2 rootfs headroom is low ({rfree_kib} KiB < 64 KiB); review package bloat before next monthly snapshot.")
 
 fd = open(os.path.join(out_dir, f"{prefix}-full.bin"), "rb").read()
 assert len(fd) <= FULL_MAX, f"full.bin overflow: {len(fd)} > {FULL_MAX}"
@@ -195,8 +198,30 @@ grep -q 'TENDA.wlan0_mac' "$R/lib/netifd/wireless/rtl8192cd.sh" || { echo "FAIL:
 grep -q '0xB8000844' "$R/etc/init.d/rx23302-led" || { echo "FAIL: E1 pinmux fix missing"; exit 1; }
 ls "$R"/usr/lib/libiwinfo.so* >/dev/null 2>&1 || { echo "FAIL: libiwinfo missing"; exit 1; }
 
+# Syntax-check all custom shell scripts inside SquashFS
+for shf in \
+  etc/board.d/02_network \
+  etc/uci-defaults/05_enable_flow_offloading \
+  etc/uci-defaults/06_switch_vlan_ids \
+  etc/uci-defaults/08-wireless-config \
+  etc/uci-defaults/99-rx23302-leds \
+  etc/init.d/rx23302-led \
+  etc/init.d/rtl819x-hwnat \
+  etc/init.d/rtl819x-hwnat-gate \
+  etc/rc.button/reset \
+  lib/wifi/rtl8192cd.sh \
+  lib/netifd/wireless/rtl8192cd.sh \
+  lib/upgrade/platform.sh \
+  lib/upgrade/stage2 \
+  lib/upgrade/do_stage2 \
+  usr/sbin/wifi-qos-tbf \
+  usr/sbin/ac10-sysupgrade; do
+  sh -n "$R/$shf" || { echo "FAIL: Shell syntax error in SquashFS /$shf"; exit 1; }
+done
+python3 -m json.tool "$R/etc/umdns/openwrt-services.json" >/dev/null || { echo "FAIL: Invalid JSON in /etc/umdns/openwrt-services.json"; exit 1; }
+
 # Verify justified removals are absent
-for absent in usr/bin/apk usr/sbin/ustp etc/init.d/zram; do
+for absent in usr/bin/apk usr/bin/usign usr/sbin/ustp etc/init.d/zram; do
   if [ -e "$R/$absent" ]; then
     echo "FAIL: Excluded artifact still present: $absent"
     exit 1
@@ -204,5 +229,8 @@ for absent in usr/bin/apk usr/sbin/ustp etc/init.d/zram; do
 done
 ! find "$R/lib/modules" -name 'zram.ko' | grep -q . || { echo "FAIL: zram.ko unexpectedly present"; exit 1; }
 
-echo "  [PASS] SquashFS: IPv4/IPv6, PPPoE, mDNS (umdns), LuCI (with rtl8192cd patch), tc+police+IFB QoS, ac10-sysupgrade, and do_stage2 ($(stat -c '%a' "$R/lib/upgrade/do_stage2")) verified!"
+echo "=== 5. Top 20 Largest Uncompressed Files in SquashFS (Flash Budget Audit) ==="
+find "$R" -type f -printf '  %10s  %P\n' | sort -nr | head -n 20
+
+echo "  [PASS] SquashFS: IPv4/IPv6, PPPoE, mDNS (umdns), LuCI (with rtl8192cd patch), tc+police+IFB QoS, ac10-sysupgrade, shell syntax (16 scripts), and do_stage2 ($(stat -c '%a' "$R/lib/upgrade/do_stage2")) verified!"
 echo "=== ALL PRE-FLASH VERIFICATIONS PASSED ==="

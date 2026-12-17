@@ -28,6 +28,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: tenda-ac10-firmware-build
@@ -317,6 +318,30 @@ jobs:
             ${{ github.workspace }}/.cache-dl
             ${{ github.workspace }}/.cache-ccache
           key: ac10-openwrt-6.18-${{ needs.schedule-gate.outputs.source_mode }}-${{ hashFiles('overlay/target/linux/rtl819x/ac10_vg.diffconfig', 'versions.sh') }}-${{ github.run_id }}
+
+      - name: Prune older Actions caches (keep newest 3)
+        if: always() && !cancelled()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IDS="$(gh api "repos/${{ github.repository }}/actions/caches?per_page=100&sort=created_at&direction=desc" --jq '.actions_caches[3:][].id' 2>/dev/null || true)"
+          for cid in $IDS; do
+            gh api -X DELETE "repos/${{ github.repository }}/actions/caches/${cid}" >/dev/null 2>&1 || true
+          done
+
+      - name: Write GitHub Actions step summary
+        if: always()
+        run: |
+          if [ -f RELEASE_NOTES.md ]; then
+            cat RELEASE_NOTES.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## Tenda AC10 Firmware Build Failed (${{ steps.meta.outputs.release_tag }})"
+              echo "- **Source Mode:** \`${{ steps.meta.outputs.source_mode }}\`"
+              echo "- **Upstream OpenWrt SHA:** \`${{ steps.meta.outputs.upstream_sha }}\`"
+              echo "- **Release Guard:** Blocked publishing because compilation or pre-flash verification did not pass."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload build & verification artifacts
         if: always()

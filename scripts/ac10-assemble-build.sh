@@ -113,6 +113,13 @@ say "Verified upstream Linux kernel compatibility: $KERNEL_VERSION"
 say "Applying resilient upstream patches (scripts/apply-upstream-patches.py)"
 python3 "$CANON_DIR/scripts/apply-upstream-patches.py" "$BUILD_DIR"
 
+# Warn if upstream OpenWrt changed stage2/do_stage2 significantly (so JFFS2 fix stays audited)
+if [ -f package/base-files/files/lib/upgrade/stage2 ]; then
+  if ! grep -q 'switch_to_ramfs()' package/base-files/files/lib/upgrade/stage2; then
+    echo "WARN: Upstream stage2 structure changed; review overlay/package/base-files/files/lib/upgrade/stage2" >&2
+  fi
+fi
+
 # 4. Copy base RTL819x overlay then canonical Tenda AC10 production router overlay
 say "Applying base RTL819x overlay + Tenda AC10 production router overlay"
 cp -a "$TS7022_DIR/openwrt/." .
@@ -172,6 +179,9 @@ grep -qF 'TENDA\.lan_mac=' target/linux/rtl819x/base-files/etc/uci-defaults/06_s
 grep -q "ip6assign='60'" target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids || die "Missing lan ip6assign=60"
 grep -q "reqprefix='auto'" target/linux/rtl819x/base-files/etc/uci-defaults/06_switch_vlan_ids || die "Missing wan6 reqprefix=auto"
 grep -q "mtu_fix='1'" target/linux/rtl819x/base-files/etc/uci-defaults/05_enable_flow_offloading || die "Missing WAN PPPoE mtu_fix=1"
+grep -q '\[ "$sw" = "1" \] && \[ "$hw" = "0" \]' target/linux/rtl819x/base-files/etc/init.d/rtl819x-hwnat || die "Missing hardened rtl819x-hwnat sw&&!hw guard"
+grep -q 'rate_mbit \* 2' target/linux/rtl819x/base-files/usr/sbin/wifi-qos-tbf || die "Missing HZ=100 burst formula in wifi-qos-tbf"
+grep -q 'check_mtd_layout' target/linux/rtl819x/base-files/usr/sbin/ac10-sysupgrade || die "Missing MTD layout guard in ac10-sysupgrade"
 grep -q 'tenda,ac10-vg) country=IN; base_ssid=Tenda-AC10 ;;' target/linux/rtl819x/base-files/lib/wifi/rtl8192cd.sh || die "Missing IN/Tenda-AC10 defaults"
 grep -q 'IN).*echo 3' target/linux/rtl819x/base-files/lib/netifd/wireless/rtl8192cd.sh || die "Missing IN regdomain=3"
 grep -q 'TENDA.wlan0_mac' target/linux/rtl819x/base-files/lib/netifd/wireless/rtl8192cd.sh || die "Missing Wi-Fi factory MAC parser"
@@ -250,9 +260,11 @@ for req in \
   dropbear swconfig kmod-rtl8192cd wifi-scripts rtlmib; do
   grep -q "^CONFIG_PACKAGE_${req}=y$" .config || die "Required production router package missing: $req"
 done
-! grep -qE '^CONFIG_PACKAGE_(apk-mbedtls|apk-openssl|luci-app-package-manager|zram-swap|kmod-zram|ustp)=y$' .config || \
+! grep -qE '^CONFIG_PACKAGE_(apk-mbedtls|apk-openssl|luci-app-package-manager|usign|openwrt-keyring|zram-swap|kmod-zram|ustp)=y$' .config || \
   die "Excluded optimization package unexpectedly enabled"
 grep -q '^# CONFIG_KERNEL_SWAP is not set$' .config || die "CONFIG_KERNEL_SWAP unexpectedly enabled"
+grep -q '^# CONFIG_DROPBEAR_LEGACY_COMPAT is not set$' .config || die "DROPBEAR_LEGACY_COMPAT unexpectedly enabled"
+grep -q '^# CONFIG_MBEDTLS_DES_C is not set$' .config || die "MBEDTLS_DES_C unexpectedly enabled"
 echo "DEFCONFIG_INVARIANTS_OK"
 
 if [ "$ASSEMBLE_ONLY" -eq 1 ]; then
