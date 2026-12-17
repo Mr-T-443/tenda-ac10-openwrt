@@ -121,6 +121,12 @@ cp -a "$CANON_DIR/overlay/." .
 # Remove TS-7022-specific roaming helper not used on Tenda AC10
 rm -f target/linux/rtl819x/base-files/usr/sbin/ts7022-roaming
 
+# Upstream OpenWrt commit 4a90fed4 removed ARCH_FORCE_MAX_ORDER from generic/config-6.18;
+# ensure rtl819x sets the MIPS 32-bit default (10) explicitly.
+if ! grep -q '^CONFIG_ARCH_FORCE_MAX_ORDER=' target/linux/rtl819x/config-6.18; then
+  echo 'CONFIG_ARCH_FORCE_MAX_ORDER=10' >> target/linux/rtl819x/config-6.18
+fi
+
 # Stamp release metadata into SquashFS for ac10-sysupgrade & diagnostics
 OPENWRT_REV="$("./scripts/getver.sh" 2>/dev/null || echo "$RESOLVED_OPENWRT_COMMIT")"
 cat > target/linux/rtl819x/base-files/etc/ac10-release <<EOF_REL
@@ -254,9 +260,17 @@ if [ "$ASSEMBLE_ONLY" -eq 1 ]; then
   exit 0
 fi
 
-# 8. Download & compile
+# 8. Download, verify kernel patches, sync new upstream Kconfig symbols & compile
 say "Downloading sources (make -j$JOBS download)"
 make -j"$JOBS" download
+
+say "Compiling host tools & verifying Linux $KERNEL_VERSION patches"
+make -j"$JOBS" tools/compile
+make target/linux/prepare V=s
+
+say "Compiling MIPS toolchain & syncing kernel Kconfig defaults"
+make -j"$JOBS" toolchain/compile
+{ yes '' || true; } | make target/linux/oldconfig
 
 say "Building OpenWrt $KERNEL_VERSION production router firmware for tenda_ac10_vg (make -j$JOBS)"
 make -j"$JOBS"

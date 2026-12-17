@@ -103,7 +103,8 @@ jobs:
             ccache device-tree-compiler squashfs-tools fakeroot zstd
 
       - name: Restore OpenWrt download & ccache caches
-        uses: actions/cache@v4
+        id: cache-restore
+        uses: actions/cache/restore@v4
         with:
           path: |
             ${{ github.workspace }}/.cache-dl
@@ -160,6 +161,15 @@ jobs:
           cd openwrt
           make -j"$(nproc)" download
           find dl -size -1024c -exec ls -l {} + || true
+
+      - name: Compile host tools, verify kernel 6.18 patches, toolchain & sync Kconfig
+        run: |
+          cd openwrt
+          set -o pipefail
+          make -j"$(nproc)" tools/compile 2>&1 | tee ../build-tools.log
+          make target/linux/prepare V=s 2>&1 | tee ../build-kernel-prepare.log
+          make -j"$(nproc)" toolchain/compile 2>&1 | tee ../build-toolchain.log
+          { yes '' || true; } | make target/linux/oldconfig 2>&1 | tee ../build-oldconfig.log
 
       - name: Compile OpenWrt firmware
         run: |
@@ -285,6 +295,15 @@ jobs:
           EOF_NOTES
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Save OpenWrt download & ccache caches (even on failure)
+        if: always() && !cancelled()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ github.workspace }}/.cache-dl
+            ${{ github.workspace }}/.cache-ccache
+          key: ac10-openwrt-6.18-${{ needs.schedule-gate.outputs.source_mode }}-${{ hashFiles('overlay/target/linux/rtl819x/ac10_vg.diffconfig', 'versions.sh') }}-${{ github.run_id }}
 
       - name: Upload build & verification artifacts
         if: always()
