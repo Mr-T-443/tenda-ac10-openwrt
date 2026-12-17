@@ -268,9 +268,9 @@ say "Compiling host tools & verifying Linux $KERNEL_VERSION patches"
 make -j"$JOBS" tools/compile
 make target/linux/prepare V=s
 
-say "Compiling MIPS toolchain & syncing kernel Kconfig defaults"
-make -j"$JOBS" toolchain/compile
-{ yes '' || true; } | make target/linux/oldconfig
+say "Compiling & installing MIPS toolchain, then syncing kernel Kconfig defaults"
+make -j"$JOBS" toolchain/install
+{ yes '' || true; } | make kernel_oldconfig V=s
 
 say "Building OpenWrt $KERNEL_VERSION production router firmware for tenda_ac10_vg (make -j$JOBS)"
 make -j"$JOBS"

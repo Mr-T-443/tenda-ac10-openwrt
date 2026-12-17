@@ -168,8 +168,8 @@ jobs:
           set -o pipefail
           make -j"$(nproc)" tools/compile 2>&1 | tee ../build-tools.log
           make target/linux/prepare V=s 2>&1 | tee ../build-kernel-prepare.log
-          make -j"$(nproc)" toolchain/compile 2>&1 | tee ../build-toolchain.log
-          { yes '' || true; } | make target/linux/oldconfig 2>&1 | tee ../build-oldconfig.log
+          make -j"$(nproc)" toolchain/install 2>&1 | tee ../build-toolchain.log
+          { yes '' || true; } | make kernel_oldconfig V=s 2>&1 | tee ../build-oldconfig.log
 
       - name: Compile OpenWrt firmware
         run: |
@@ -314,6 +314,7 @@ jobs:
             release-assets/
             RELEASE_NOTES.md
             verify-report.log
+            build-oldconfig.log
             build-error.log
           if-no-files-found: ignore
           retention-days: 30
