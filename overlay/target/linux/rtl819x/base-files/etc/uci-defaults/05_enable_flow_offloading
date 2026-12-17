@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Tenda AC10 / RTL8197F firewall4 optimization & PPPoE MSS clamping defaults:
+# - Enables Software Flow Offloading by default (high routed NAT throughput while
+#   remaining compatible with per-interface tc shaping on Wi-Fi / LAN).
+# - Keeps Hardware NAT (flow_offloading_hw) off by default without overwriting an
+#   existing user preference across sysupgrades.
+# - Guarantees mtu_fix=1 on the wan firewall zone for reliable PPPoE (MTU 1492)
+#   IPv4/IPv6 TCP MSS clamping.
+
+. /lib/functions.sh
+
+case "$(board_name)" in
+	electra,rx23302|transerv,ts7022|tenda,ac10-vg) ;;
+	*) exit 0 ;;
+esac
+
+uci -q get firewall.@defaults[0] >/dev/null || exit 0
+
+[ -z "$(uci -q get firewall.@defaults[0].flow_offloading)" ] && \
+	uci set firewall.@defaults[0].flow_offloading='1'
+[ -z "$(uci -q get firewall.@defaults[0].flow_offloading_hw)" ] && \
+	uci set firewall.@defaults[0].flow_offloading_hw='0'
+
+ensure_wan_mtu_fix() {
+	local sec="$1" name
+	config_get name "$sec" name
+	if [ "$name" = "wan" ]; then
+		uci set firewall."$sec".mtu_fix='1'
+	fi
+}
+
+config_load firewall
+config_foreach ensure_wan_mtu_fix zone
+uci commit firewall
+
+[ -x /etc/init.d/rtl819x-hwnat ] && /etc/init.d/rtl819x-hwnat enable
+[ -x /etc/init.d/rtl819x-hwnat-gate ] && /etc/init.d/rtl819x-hwnat-gate enable
+
+exit 0

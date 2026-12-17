@@ -1,66 +1,60 @@
-# 08 — Known Limitations, Security Notes & Troubleshooting
+# 08 — Known Limitations, Upgrade Caveats & Troubleshooting
 
 ---
 
-## 1. Known Limitations & Design Constraints
+## 1. Known Limitations & Hardware Constraints
 
-1. **No Official Upstream `apk` Target/Kmod Repository:**
-   `downloads.openwrt.org` does not build packages for `rtl819x/rtl8197f`. Any additional kernel modules (`kmod-*`) must be selected in `ac10_vg.diffconfig` and compiled into the firmware image.
+1. **Hardware Revision Specificity:**
+   Verified only on **Tenda AC10 (`tenda,ac10-vg`) with `RTL8197F-VG`, 128 MB DDR2, 8 MB `BH25Q64`, `RTL8367RB-VB`, `RTL8812FE`**. Other AC10 revisions (e.g., AC10 v4 with different SoC/switch/flash) require a separate DTS and flash profile.
 2. **8 MB SPI-NOR Flash Budget:**
-   - `kernel` (`mtd1`, 2.25 MiB): `~370 KiB` free (`1,979,426` B used, including `sched-core` + `ifb` kmods).
-   - `rootfs` (`mtd2`, 3.56 MiB): `1,615 KiB` free (`2,080,770` B used) in the 52-package Dumb AP + TBF QoS build (compared to `1,147 KiB` in the 67-package Tier 2 router build and `~116 KiB` with full LuCI + `zram-swap`).
-   - `rootfs_data` (`mtd3`, 2.00 MiB JFFS2): `~1.9 MiB` free after first boot (`128–132 KiB` used).
-3. **Proprietary Realtek Wi-Fi Driver (`rtl8192cd` / WEXT):**
-   - Uses Realtek's ported `RTK-8192FE-wlan-driver 3.8.0` via WEXT + `rtlmib` instead of upstream `mac80211`/`nl80211`.
-   - `iw` (`nl80211`) does not control `wlan0`/`wlan1`, and `libiwinfo`/`luci` are stripped in the 52-package Dumb AP profile; use `uci show wireless`, `rtlmib`, and `/proc/wlan{0,1}/{sta_info,mib_rf}`.
-   - Features like WPA3-SAE / 802.11s mesh are not supported by this vendor driver.
-4. **Dumb AP L2 Bridge Mode (No Firewall / HWNAT / DHCP Server):**
-   The canonical 52-package build strips `firewall4`, `nftables`, `dnsmasq`, `odhcpd`, and `rtl819x-hwnat` so all 5 ports act as a Gigabit switch + wireless AP bridged to an upstream router and `tc` TBF QoS (`/usr/sbin/wifi-qos-tbf`) sees all wireless packets. Note: BusyBox `ip` is used (`ip-tiny` omitted); verify `ip link add ... type ifb` on target if using IFB upload shaping.
-5. **Fresh-Install Security Defaults:**
-   Default `root` password is blank and default Wi-Fi key is `1234567890`. Always change both immediately after flashing ([`docs/06-network-wifi-hardware-config.md`](06-network-wifi-hardware-config.md)).
-6. **Hardware Revision Specificity:**
-   Only verified on **Tenda AC10 with `RTL8197F-VG`, 128 MB DDR2, 8 MB `BH25Q64`, `RTL8367RB-VB`, `RTL8812FE`**. Other AC10 revisions (e.g. AC10 v4 with different flash/switch/SoC) will not work with this DTS without adaptation.
+   - `mtd1` (`kernel`, `2,304 KiB`), `mtd2` (`rootfs`, `3,648 KiB`), `mtd3` (`rootfs_data`, `2,048 KiB` JFFS2).
+   - Every CI build enforces hard partition and `tftp-factory.bin` RAM (`< 0x81000000`) bounds before publishing a release.
+3. **Out-of-Tree Target (`rtl819x/rtl8197f`):**
+   - `downloads.openwrt.org` does not host `rtl819x` kernel modules (`kmod-*`) and upstream Attended Sysupgrade (`sysupgrade.openwrt.org`) does not support `tenda_ac10_vg`.
+   - All needed `kmod-*` packages are compiled directly into SquashFS, and `/usr/sbin/ac10-sysupgrade` provides seamless HTTPS upgrades & rollbacks via GitHub Releases.
+4. **Proprietary Realtek Wi-Fi Driver (`kmod-rtl8192cd` / WEXT):**
+   - Uses `RTK-8192FE-wlan-driver 3.8.0` via WEXT + `rtlmib` rather than upstream `mac80211`/`nl80211`.
+   - Supports AP mode (including multi-SSID VAPs `wlanX-va0..va2`), 802.11n/ac, and 802.11w PMF. Does **not** support WPA3-SAE, 802.11s mesh, or STA/client mode.
+5. **Internal RTL8197F Switch VLAN Limitation (`9` & `8` only):**
+   - The SoC internal switch forwards only VLAN `9` (LAN) and VLAN `8` (WAN) between the external `RTL8367RB-VB` switch and `eth0`. If your ISP requires an explicit 802.1Q VLAN tag on WAN (e.g., VLAN 35 for PPPoE), configure the VLAN tag on the ISP ONT/bridge or use an intermediate managed switch rather than changing `switch0` away from VLAN `8`.
+6. **Fresh-Install Security Defaults:**
+   Default `root` password is blank and default Wi-Fi passphrase is `1234567890`. Change both immediately via LuCI or SSH (`passwd`).
 
 ---
 
-## 2. Troubleshooting Playbook
+## 2. Automated CI Validation vs. Physical Hardware Testing
 
-### Symptom: `sysupgrade -n` Reboots Router, But Old Firmware Is Still Running
-- **Cause:** `/lib/upgrade/do_stage2` on the currently running firmware is missing execute permissions (`0644` instead of `0755`).
-- **Fix:**
-  ```bash
-  ssh root@ap_tenda.local 'ls -l /lib/upgrade/do_stage2; chmod 755 /lib/upgrade/do_stage2'
-  ```
-  Then re-upload `sysupgrade.bin` and re-run `sysupgrade -v -n /tmp/sysupgrade.bin`. Confirm the newly built rootfs has `-rwxr-xr-x` on `do_stage2` via `unsquashfs -ll`.
+| Check Category | Validated Automatically in GitHub Actions? | Requires Physical Tenda AC10 Hardware? |
+|---|---|---|
+| Upstream Linux `6.18` presence & `apply-upstream-patches.py` hooks | **Yes** (hard gate) | No |
+| LuCI `100-rx23302-wireless-rtl8192cd.patch` compatibility | **Yes** (early gate + SquashFS check) | No |
+| Partition bounds (`mtd1`/`mtd2`/`full.bin`), `cs6c` headers, `sum16=0`, `ram_end < 0x81000000` | **Yes** (`ac10-verify-artifacts.sh`) | No |
+| `fwtool` `tenda,ac10-vg` metadata & 18 compiled DTB hardware checks | **Yes** (`ac10-verify-artifacts.sh`) | No |
+| SquashFS audit (`do_stage2` `0755`, `dnsmasq`, `odhcpd`, `pppd`, `umdns`, `fw4`, `luci`, `tc-tiny`, kmods) | **Yes** (`ac10-verify-artifacts.sh`) | No |
+| On-device SPI-NOR flash erase/write (`sysupgrade`) & JFFS2 config preservation | No | **Yes** |
+| Real-world 2.4/5 GHz RF stability, client association & throughput | No | **Yes** |
+| Live ISP PPPoE dial-up, IPv6-PD delegation & MSS clamping under load | No | **Yes** |
+| Physical LEDs (`blue:sys`/`blue:wifi`), Reset button & Gigabit switch ports | No | **Yes** (run `./scripts/verify-router.sh`) |
 
-### Symptom: `sysupgrade -T` Fails With `Not a cs6c image` or `Firmware image is invalid`
-- **Cause:** Wrong image file (e.g. uploading `tftp-factory.bin` or `full.bin` instead of `sysupgrade.bin`, which lacks the `fwtool` metadata trailer).
-- **Fix:** Always use `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-sysupgrade.bin` for `sysupgrade`, and `...-tftp-factory.bin` only for `<RealTek>` TFTP recovery.
+---
 
-### Symptom: `scp` Fails With `ash: /usr/libexec/sftp-server: not found`
-- **Cause:** Modern OpenSSH `scp` defaults to SFTP, which is omitted to save flash space.
-- **Fix:** Pass `-O` (legacy SCP protocol): `scp -O <file> root@ap_tenda.local:/tmp/`.
+## 3. Troubleshooting Playbook
 
-### Symptom: `REMOTE HOST IDENTIFICATION HAS CHANGED` on SSH After Flashing
-- **Cause:** Dropbear regenerates host keys after `sysupgrade -n` / `firstboot`.
-- **Fix:** `ssh-keygen -R ap_tenda.local` (and the DHCP IP if connecting by IP).
+### `ac10-sysupgrade check` fails with download error
+- Verify WAN internet connectivity, DNS (`nslookup api.github.com`), and system clock (`date` — TLS certificate validation fails if clock is far off before NTP syncs).
 
-### Symptom: No Ethernet Traffic / Upstream DHCP Fails After Editing Switch VLANs
-- **Cause:** Switch VLAN ID was changed away from `9` (LAN) / `8` (WAN). The internal RTL8197F switch drops any frame not tagged VLAN `8` or `9` (`PVCR0=00090008`).
-- **Fix:** In Dumb AP mode, keep all 5 ports + CPU (`0 1 2 3 4 6t`, FID `0`) on `switch0` **VLAN `9`** (`eth0.9` -> `br-lan`). (If reconfiguring as a router, use VLAN `9` `0 1 2 3 6t` FID `0` for LAN and VLAN `8` `4 6t` FID `1` for WAN.)
+### `sysupgrade` reboots router, but old firmware is still running
+- Cause: `/lib/upgrade/do_stage2` on the *currently running* firmware lacks `+x` (only affects very old pre-fix images).
+- Fix: Run `chmod 755 /lib/upgrade/do_stage2` on the router before flashing.
 
-### Symptom: `blue:wifi` LED Stays Off Even When `wlan0` Is Up
-- **Cause:** `/etc/init.d/rx23302-led` is disabled or `devmem` failed to re-assert GPIO E1 pinmux.
-- **Fix:**
-  ```bash
-  /etc/init.d/rx23302-led enable
-  /etc/init.d/rx23302-led start
-  /etc/init.d/led restart
-  ```
+### `scp` fails with `ash: /usr/libexec/sftp-server: not found`
+- Pass `-O` (legacy SCP protocol): `scp -O <file> root@192.168.1.1:/tmp/`.
 
-### Symptom: Garbled Output on `/dev/ttyUSB0`
-- **Cause:** Wrong baud rate (older RTL8197F boards like RX23302 used `38400`, whereas AC10 uses `115200`).
-- **Fix:** Connect with `picocom -b 115200 /dev/ttyUSB0` (or `stty -F /dev/ttyUSB0 115200 raw -echo`).
+### PPPoE connects, but some HTTPS websites hang or fail to load
+- Verify WAN MSS clamping is active: `uci show firewall | grep mtu_fix` should show `mtu_fix='1'` on the `wan` zone.
 
-### Symptom: Router Bricked / Interrupted Flash / Won't Boot
-- **Fix:** Enter `<RealTek>` TFTP recovery (`192.168.1.6`) and push `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-tftp-factory.bin` ([`docs/05-flashing-upgrading-recovery.md`](05-flashing-upgrading-recovery.md)). Because `mtd0` (`boot`) is read-only and never touched by `sysupgrade`, bootloader TFTP/UART recovery remains intact.
+### `tc` / `wifi-qos-tbf` limits are ignored
+- Ensure Hardware Flow Offloading is disabled (`uci get firewall.@defaults[0].flow_offloading_hw` should be `0`; Software Flow Offloading `flow_offloading='1'` is fine with per-interface `tc`).
+
+### Router bricked or won't boot
+- Hold **Reset** at power-on (or press `ESC` on `115200 8N1` UART) to enter `<RealTek>` TFTP mode (`192.168.1.6`) and push `...-squashfs-tftp-factory.bin`.

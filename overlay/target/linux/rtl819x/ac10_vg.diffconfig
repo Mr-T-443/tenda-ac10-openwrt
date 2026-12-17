@@ -1,6 +1,18 @@
+# Tenda AC10 (RTL8197F-VG, 128 MB DDR2, 8 MB BH25Q64 SPI-NOR, RTL8367RB-VB, RTL8812FE)
+# Production Dual-Stack Router Configuration
+#
+# Retains the official OpenWrt router default package set for rtl819x/rtl8197f and extends it with:
+# - Full LuCI web UI (IPv4/IPv6, PPPoE, Firewall, Wi-Fi via WEXT iwinfo, Sysupgrade)
+# - Complete mDNS / .local service discovery (umdns)
+# - Lightweight traffic shaping & policing (tc-tiny, kmod-sched-core, kmod-sched-act-police, kmod-ifb)
+# - Flash-optimized 1024 KiB SquashFS + MIPS16/-Os/sstrip for 8 MB SPI-NOR headroom
+# - Justified removals: zram-swap/swap (unneeded with 128 MB DDR2), ustp (unneeded on single-switch home router)
+
 CONFIG_TARGET_rtl819x=y
 CONFIG_TARGET_rtl819x_rtl8197f=y
 CONFIG_TARGET_rtl819x_rtl8197f_DEVICE_tenda_ac10_vg=y
+
+# --- Build & Flash-Size Optimization (8 MB SPI-NOR, MIPS 24Kc) ---
 CONFIG_DEVEL=y
 CONFIG_CCACHE=y
 CONFIG_TARGET_OPTIONS=y
@@ -12,92 +24,82 @@ CONFIG_SSTRIP_DISCARD_TRAILING_ZEROES=y
 CONFIG_KERNEL_CC_OPTIMIZE_FOR_SIZE=y
 CONFIG_ZLIB_OPTIMIZE_SPEED=y
 CONFIG_TARGET_SQUASHFS_BLOCK_SIZE=1024
+
+# --- Feeds ---
 CONFIG_FEED_luci=y
 CONFIG_FEED_packages=y
 
-# --- Tier 1 trims: no runtime apk/mbedtls/ca-bundle/zram ---
-# CONFIG_PACKAGE_apk-mbedtls is not set
-# CONFIG_PACKAGE_apk-openssl is not set
-# CONFIG_PACKAGE_ca-bundle is not set
-# CONFIG_PACKAGE_libmbedtls is not set
-# CONFIG_PACKAGE_libustream-mbedtls is not set
-# CONFIG_PACKAGE_uclient-fetch is not set
-# CONFIG_PACKAGE_libuclient is not set
-# CONFIG_PACKAGE_zlib is not set
-# CONFIG_PACKAGE_zram-swap is not set
-# CONFIG_PACKAGE_kmod-zram is not set
-# CONFIG_KERNEL_SWAP is not set
-
-# --- Tier 2 trims: drop PPPoE + headless SSH-only (no LuCI/uhttpd/rpcd/web libs) ---
-# CONFIG_PACKAGE_ppp is not set
-# CONFIG_PACKAGE_ppp-mod-pppoe is not set
-# CONFIG_PACKAGE_kmod-ppp is not set
-# CONFIG_PACKAGE_kmod-pppoe is not set
-# CONFIG_PACKAGE_kmod-pppox is not set
-# CONFIG_PACKAGE_kmod-slhc is not set
-# CONFIG_PACKAGE_kmod-lib-crc-ccitt is not set
-# CONFIG_PACKAGE_luci is not set
-# CONFIG_PACKAGE_luci-light is not set
-# CONFIG_PACKAGE_luci-base is not set
-# CONFIG_PACKAGE_luci-app-firewall is not set
-# CONFIG_PACKAGE_luci-app-package-manager is not set
-# CONFIG_PACKAGE_luci-proto-ipv6 is not set
-# CONFIG_PACKAGE_luci-proto-ppp is not set
-# CONFIG_PACKAGE_luci-mod-admin-full is not set
-# CONFIG_PACKAGE_luci-mod-network is not set
-# CONFIG_PACKAGE_luci-mod-status is not set
-# CONFIG_PACKAGE_luci-mod-system is not set
-# CONFIG_PACKAGE_luci-theme-bootstrap is not set
-# CONFIG_PACKAGE_uhttpd is not set
-# CONFIG_PACKAGE_uhttpd-mod-ubus is not set
-# CONFIG_PACKAGE_rpcd is not set
-# CONFIG_PACKAGE_rpcd-mod-file is not set
-# CONFIG_PACKAGE_rpcd-mod-iwinfo is not set
-# CONFIG_PACKAGE_rpcd-mod-luci is not set
-# CONFIG_PACKAGE_rpcd-mod-rrdns is not set
-# CONFIG_PACKAGE_rpcd-mod-ucode is not set
-# CONFIG_PACKAGE_cgi-io is not set
-# CONFIG_PACKAGE_liblucihttp is not set
-# CONFIG_PACKAGE_liblucihttp-ucode is not set
-# CONFIG_PACKAGE_ucode-mod-html is not set
-# CONFIG_PACKAGE_ucode-mod-log is not set
-# CONFIG_PACKAGE_libiwinfo is not set
-# CONFIG_PACKAGE_libiwinfo-data is not set
-
-# --- Dumb AP trims: nuke firewall4, nftables, conntrack/netfilter, dnsmasq, odhcpd ---
-# CONFIG_PACKAGE_firewall4 is not set
-# CONFIG_PACKAGE_nftables-json is not set
-# CONFIG_PACKAGE_nftables-nojson is not set
-# CONFIG_PACKAGE_kmod-nft-core is not set
-# CONFIG_PACKAGE_kmod-nft-fib is not set
-# CONFIG_PACKAGE_kmod-nft-nat is not set
-# CONFIG_PACKAGE_kmod-nft-offload is not set
-# CONFIG_PACKAGE_kmod-nf-conntrack is not set
-# CONFIG_PACKAGE_kmod-nf-flow is not set
-# CONFIG_PACKAGE_kmod-nf-log is not set
-# CONFIG_PACKAGE_kmod-nf-log6 is not set
-# CONFIG_PACKAGE_kmod-nf-nat is not set
-# CONFIG_PACKAGE_kmod-nf-reject is not set
-# CONFIG_PACKAGE_kmod-nf-reject6 is not set
-# CONFIG_PACKAGE_kmod-nfnetlink is not set
-# CONFIG_PACKAGE_libnftnl is not set
-# CONFIG_PACKAGE_libmnl is not set
-# CONFIG_PACKAGE_jansson is not set
-# CONFIG_PACKAGE_dnsmasq is not set
-# CONFIG_PACKAGE_odhcpd-ipv6only is not set
-
-# --- Dumb AP Additions: mDNS (.local) + Lightweight TBF/IFB Per-SSID QoS ---
-CONFIG_PACKAGE_umdns=y
-CONFIG_PACKAGE_tc-tiny=y
-CONFIG_PACKAGE_kmod-sched-core=y
-CONFIG_PACKAGE_kmod-ifb=y
-
-# --- Core Dumb AP Networking (DHCPv4/v6 client), Wi-Fi (2.4/5 GHz), Switch & Hardware ---
+# --- Requirement 1 & 4: Full Dual-Stack IPv4/IPv6 Routing, Firewall4, DNS/DHCP & PPPoE ---
+CONFIG_PACKAGE_dnsmasq=y
+CONFIG_PACKAGE_firewall4=y
+CONFIG_PACKAGE_nftables-json=y
+CONFIG_PACKAGE_kmod-nft-offload=y
 CONFIG_PACKAGE_odhcp6c=y
-CONFIG_PACKAGE_dropbear=y
+CONFIG_PACKAGE_odhcpd-ipv6only=y
+CONFIG_PACKAGE_ppp=y
+CONFIG_PACKAGE_ppp-mod-pppoe=y
+CONFIG_PACKAGE_kmod-ppp=y
+CONFIG_PACKAGE_kmod-pppoe=y
+
+# --- Requirement 2: Complete Hostname & mDNS (.local) Discovery ---
+CONFIG_PACKAGE_umdns=y
+
+# --- Requirement 3: Dual-Band Wi-Fi (2.4 GHz RTL8197F + 5 GHz RTL8812FE) & Switch ---
+CONFIG_PACKAGE_kmod-rtl8192cd=y
+CONFIG_PACKAGE_rtlmib=y
 CONFIG_PACKAGE_wifi-scripts=y
 CONFIG_PACKAGE_swconfig=y
+CONFIG_PACKAGE_libiwinfo=y
+CONFIG_PACKAGE_libiwinfo-data=y
+
+# --- Requirement 7: LuCI Web UI & Seamless HTTPS Upgrade / Rollback Support ---
+CONFIG_PACKAGE_luci=y
+CONFIG_PACKAGE_luci-light=y
+CONFIG_PACKAGE_luci-base=y
+CONFIG_PACKAGE_luci-app-firewall=y
+CONFIG_PACKAGE_luci-proto-ipv6=y
+CONFIG_PACKAGE_luci-proto-ppp=y
+CONFIG_PACKAGE_luci-mod-admin-full=y
+CONFIG_PACKAGE_luci-mod-network=y
+CONFIG_PACKAGE_luci-mod-status=y
+CONFIG_PACKAGE_luci-mod-system=y
+CONFIG_PACKAGE_luci-theme-bootstrap=y
+CONFIG_PACKAGE_uhttpd=y
+CONFIG_PACKAGE_uhttpd-mod-ubus=y
+CONFIG_PACKAGE_rpcd=y
+CONFIG_PACKAGE_rpcd-mod-file=y
+CONFIG_PACKAGE_rpcd-mod-iwinfo=y
+CONFIG_PACKAGE_rpcd-mod-luci=y
+CONFIG_PACKAGE_rpcd-mod-rrdns=y
+CONFIG_PACKAGE_rpcd-mod-ucode=y
+CONFIG_PACKAGE_cgi-io=y
+CONFIG_PACKAGE_liblucihttp=y
+CONFIG_PACKAGE_liblucihttp-ucode=y
+CONFIG_PACKAGE_ucode-mod-html=y
+CONFIG_PACKAGE_ucode-mod-log=y
+CONFIG_PACKAGE_ucode-mod-nl80211=y
+CONFIG_PACKAGE_ucode-mod-rtnl=y
+CONFIG_PACKAGE_uclient-fetch=y
+CONFIG_PACKAGE_libustream-mbedtls=y
+CONFIG_PACKAGE_ca-bundle=y
+CONFIG_PACKAGE_dropbear=y
+
+# --- Lightweight Traffic Shaping / Speed Limiting (TBF/HTB + fq_codel + ingress police + optional IFB) ---
+CONFIG_PACKAGE_tc-tiny=y
+CONFIG_PACKAGE_kmod-sched-core=y
+CONFIG_PACKAGE_kmod-sched-act-police=y
+CONFIG_PACKAGE_kmod-ifb=y
+
+# --- Hardware Support (GPIO E1 Wi-Fi LED pinmux restore via devmem) ---
 CONFIG_NVMEM=y
 CONFIG_KERNEL_DEVMEM=y
 CONFIG_BUSYBOX_CUSTOM=y
 CONFIG_BUSYBOX_CONFIG_DEVMEM=y
+
+# --- Justified Flash/RAM Optimizations for 8 MB NOR / 128 MB DDR2 ---
+# 128 MB RAM has >50 MiB free idle with 0 KiB swap used; removing swap saves kernel + rootfs flash.
+# CONFIG_PACKAGE_zram-swap is not set
+# CONFIG_PACKAGE_kmod-zram is not set
+# CONFIG_KERNEL_SWAP is not set
+# STP daemon is unnecessary on a single-switch home/SOHO router and saves flash + RAM.
+# CONFIG_PACKAGE_ustp is not set

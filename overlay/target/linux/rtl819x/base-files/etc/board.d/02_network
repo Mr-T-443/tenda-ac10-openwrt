@@ -6,19 +6,21 @@ board_config_update
 
 case "$(board_name)" in
 tenda,ac10-vg)
-	# Tenda AC10 (RTL8367RB-VB) Dumb AP + 5-port Gigabit switch:
-	# All 5 RJ45 ports (0..4) + CPU RGMII (6t) in a single LAN VLAN (renumbered 1 -> 9 in 06_switch_vlan_ids).
+	# Tenda AC10 (RTL8367RB-VB) Production Dual-Stack Router:
+	# Ports 0..3 = LAN (VLAN 1 -> renumbered to VLAN 9 in 06_switch_vlan_ids)
+	# Port  4    = WAN (VLAN 2 -> renumbered to VLAN 8, FID 1 in 06_switch_vlan_ids)
+	# Port  6t   = CPU RGMII link to RTL8197F eth0
 	ucidef_add_switch "switch0" \
-		"0:lan" "1:lan" "2:lan" "3:lan" "4:lan" "6t@eth0"
-	ucidef_set_interface "lan" protocol "dhcp"
+		"0:lan" "1:lan" "2:lan" "3:lan" "4:wan" "6t@eth0"
 	;;
 *)
 	ucidef_add_switch "switch0" \
 		"1:lan" "2:lan" "3:lan" "4:lan" "0:wan" "6t@eth0"
-	ucidef_set_interface "wan" protocol "dhcp"
-	ucidef_set_interface "lan" protocol "static" ipaddr "192.168.1.1" netmask "255.255.255.0"
 	;;
 esac
+
+ucidef_set_interface "wan" protocol "dhcp"
+ucidef_set_interface "lan" protocol "static" ipaddr "192.168.1.1" netmask "255.255.255.0"
 
 board_config_flush
 

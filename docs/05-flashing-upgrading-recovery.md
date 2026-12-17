@@ -1,126 +1,89 @@
-# 05 — Firmware Flashing, Upgrading & Recovery
+# 05 — Firmware Flashing, Seamless Upgrades, Rollback & Recovery
 
-This guide covers first-time installation, routine `sysupgrade`, UART serial recovery, and factory reset for the Tenda AC10 (`RTL8197F-VG`).
+This guide covers first-time installation, seamless upgrades via LuCI or `ac10-sysupgrade`, Attended Sysupgrade (ASU) compatibility, rollback, and recovery for the **Tenda AC10 (`RTL8197F-VG`)**.
 
-> **Safety Warning:** Never power off or unplug the router while SPI-NOR flash is being erased or written. Always keep a copy of `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-tftp-factory.bin` on your host for recovery.
-
----
-
-## 1. First-Time Install / Unbrick via Realtek Bootloader TFTP (`192.168.1.6`)
-
-Use **`openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-tftp-factory.bin`** (single-segment monolithic `cs6c` image).
-
-### Step 1: Configure Host Ethernet
-Connect your PC to any **LAN** port (`0–3`) on the Tenda AC10 and set a static IP in `192.168.1.0/24` (not `.1` and not `.6`):
-```bash
-sudo ip addr replace 192.168.1.2/24 dev <LAN_IFACE>
-sudo ip link set <LAN_IFACE> up
-```
-
-### Step 2: Enter `<RealTek>` Bootloader TFTP Mode
-- **With UART serial (`picocom -b 115200 /dev/ttyUSB0`):** Power on the router and press `ESC` during the boot countdown to reach the `<RealTek>` prompt (TFTP server starts listening on `192.168.1.6`).
-- **Without UART:** Hold the physical **Reset** button while powering on the router until the bootloader enters TFTP recovery mode on `192.168.1.6`.
-
-Verify connectivity:
-```bash
-ping -c 2 192.168.1.6
-```
-
-### Step 3: Push `tftp-factory.bin` Over TFTP
-```bash
-busybox tftp -p \
-  -l openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-tftp-factory.bin \
-  -r ac10_618.bin \
-  192.168.1.6
-```
-
-Wait for the transfer to finish, the bootloader to burn flash at `0x30000`, and the router to reboot automatically (~60–90 seconds). On first boot, OpenWrt formats `mtd3` (`rootfs_data`) as JFFS2 and executes `/etc/uci-defaults/*`.
-
-### Step 4: Erase Stale Overlay (If Switching From Stock or Another Partition Layout)
-Once OpenWrt boots and SSH is reachable at `192.168.1.1`:
-```bash
-ssh-keygen -R 192.168.1.1
-ssh root@192.168.1.1 'firstboot -y && reboot'
-```
+> **Safety Warning:** Never power off or unplug the router while SPI-NOR flash is being erased or written. Always keep a verified copy of `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-tftp-factory.bin` on your PC for bootloader TFTP recovery.
 
 ---
 
-## 2. Routine Firmware Upgrade via `sysupgrade` (SSH or LuCI)
+## 1. Routine Upgrades via LuCI Web UI (Recommended)
 
-Use **`openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-sysupgrade.bin`**.
+Use **`openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-sysupgrade.bin`** from [GitHub Releases](https://github.com/Mr-T-443/tenda-ac10-openwrt/releases).
 
-### Via SSH (Recommended — Includes Checksum & Dry-Run Verification)
-```bash
-IMG="openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-sysupgrade.bin"
-LOCAL_SHA="$(sha256sum "$IMG" | awk '{print $1}')"
+1. Download `...-squashfs-sysupgrade.bin` and `SHA256SUMS` from the release page and verify the checksum locally.
+2. Open LuCI at `http://192.168.1.1` (or `http://Tenda-AC10.local`) -> **System -> Backup / Flash Firmware**.
+3. Under **Flash new firmware image**, click **Flash image...** and select the `sysupgrade.bin` file.
+4. Confirm the displayed SHA-256 checksum matches `SHA256SUMS`.
+5. Keep **Keep settings and retain the current configuration** checked to preserve:
+   - Network / VLAN 9 & 8 settings and factory MACs
+   - Wi-Fi SSIDs, channels, and passphrases
+   - PPPoE credentials, MTU, and IPv6 PD settings
+   - Firewall rules, port forwards, DHCP leases, and custom scripts in `/etc/sysupgrade.conf`
+6. Click **Continue** and wait ~90 seconds for flash write and reboot. All built-in packages (`luci`, `umdns`, `ppp`, `tc-tiny`, `wifi-qos-tbf`, `ac10-sysupgrade`) live in SquashFS and remain present automatically after every upgrade.
 
-# 1. Upload with legacy SCP (-O, Dropbear does not enable SFTP by default)
-scp -O "$IMG" root@192.168.1.1:/tmp/sysupgrade.bin
+---
 
-# 2. Verify SHA-256 and validate image metadata/magic/offset
-ssh root@192.168.1.1 "
-  REMOTE_SHA=\$(sha256sum /tmp/sysupgrade.bin | awk '{print \$1}')
-  test '$LOCAL_SHA' = \"\$REMOTE_SHA\" && echo 'SHA256_OK'
-  sysupgrade -T /tmp/sysupgrade.bin && echo 'SYSUPGRADE_T_OK'
-"
+## 2. Seamless One-Command Upgrades & Rollbacks (`ac10-sysupgrade`)
 
-# 3. Flash:
-#    Keep settings:       sysupgrade -v /tmp/sysupgrade.bin
-#    Clean factory flash: sysupgrade -v -n /tmp/sysupgrade.bin
-ssh root@192.168.1.1 'sysupgrade -v -n /tmp/sysupgrade.bin' || true
+### Why Upstream Attended Sysupgrade (ASU) Is Not Used Directly
+OpenWrt's public Attended Sysupgrade server (`sysupgrade.openwrt.org` / `luci-app-attendedsysupgrade`) only builds official mainline OpenWrt targets. Because `rtl819x/rtl8197f` (`tenda_ac10_vg`) is an out-of-tree Linux `6.18` target with custom kernel patches (`BH25Q64`), DTS, and `cs6c` image packaging, upstream ASU returns `404` / unsupported target.
+
+### Our Built-In Equivalent: `/usr/sbin/ac10-sysupgrade`
+To deliver an equivalent, safe upgrade workflow tailored to our custom firmware, every release ships `/usr/sbin/ac10-sysupgrade` (backed by HTTPS `uclient-fetch` + `ca-bundle` + `Mr-T-443/tenda-ac10-openwrt` GitHub Releases):
+
+```sh
+# 1. Compare installed build (/etc/ac10-release) against latest GitHub Release
+ac10-sysupgrade check
+
+# 2. List recent verified releases available for upgrade or rollback
+ac10-sysupgrade list
+
+# 3. Download, verify SHA-256 + sysupgrade -T, and upgrade (preserving all settings)
+ac10-sysupgrade upgrade
+
+# 4. Roll back to any previous GitHub Release tag (preserving settings)
+ac10-sysupgrade upgrade v2026.12.17-28cd9397
+
+# 5. Clean factory-default upgrade (wipes overlay config)
+ac10-sysupgrade upgrade latest --clean
 ```
 
-Wait ~90 seconds for the flash erase/write and fresh JFFS2 initialization, then refresh the SSH host key and verify:
-```bash
-ssh-keygen -R 192.168.1.1
-./scripts/verify-router.sh root@192.168.1.1
-```
-
-### Via LuCI Web UI
-1. Open the LuCI web interface at `192.168.1.1` (port 80) -> **System** -> **Backup / Flash Firmware**.
-2. Click **Flash image...** and upload `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-sysupgrade.bin`.
-3. Verify the displayed SHA-256 checksum matches your build output.
-4. Keep or uncheck **Keep settings and retain the current configuration**, then click **Continue**.
+Every previous verified release is permanently preserved on GitHub Releases (CI refuses to overwrite existing release tags) so manual rollback via LuCI or `ac10-sysupgrade upgrade <old-tag>` is always available.
 
 ---
 
-## 3. How `platform_do_upgrade` Writes Flash Safely
+## 3. When a Clean Installation Is Required
 
-Implemented in `overlay/target/linux/rtl819x/base-files/lib/upgrade/platform.sh` + `do_stage2` + `stage2`:
+Preserving settings (`Keep settings` / `sysupgrade -v`) is supported across all compatible **Production Router** releases. Perform a **clean install** (uncheck *Keep settings* in LuCI, or run `sysupgrade -v -n` / `ac10-sysupgrade upgrade --clean`) in these cases:
 
-1. **`stage2` (`switch_to_ramfs`):** Pivots to `/tmp/root` ramfs and remounts `/mnt` and `/overlay` read-only **without** calling `umount -l` (prevents the MIPS Linux `6.18` kernel oops `"VFS: Busy inodes after unmount of jffs2"`).
-2. **Metadata Strip:** `fwtool -q -t -i /dev/null "$img"` strips the trailing fwtool JSON metadata.
-3. **Erase `kernel` (`mtd1`) first:** Immediately invalidates any old kernel so a power loss can never leave a mismatched old kernel + new rootfs (bootloader drops cleanly to TFTP/UART recovery).
-4. **Write `rootfs` (`mtd2`):** `dd if="$img" bs=4096 skip=576 | mtd write - rootfs` (`576 * 4096 = 0x240000`).
-5. **Write `kernel` (`mtd1`) last:** `dd if="$img" bs=4096 count=576 | mtd write - kernel`.
-6. **Erase `rootfs_data` (`mtd3`):** `mtd erase rootfs_data` (and if keeping config, `platform_copy_config` writes `sysupgrade.tgz` into `rootfs_data` via `mtd jffs2write`).
-7. **`do_stage2`:** Calls `reboot -f` (skipping `umount -a` for the same JFFS2 safety reason).
+1. **Migrating from the older 52-package Dumb AP profile (`ap_tenda`):** Dumb AP configs bridged all 5 ports on VLAN `9` with no `wan`/`wan6` or `firewall4` zones. A clean install allows `02_network`, `05_enable_flow_offloading`, and `06_switch_vlan_ids` to generate the 4-LAN + 1-WAN dual-stack router configuration cleanly.
+2. **Switching from stock Tenda firmware or a different OpenWrt partition layout.**
+3. **Major upstream UCI schema breaking changes** (explicitly flagged in the GitHub Release Notes if any occur).
 
-> **Upgrading From Older Pre-Fix Builds:** If upgrading from an older build where `/lib/upgrade/do_stage2` accidentally had mode `0644`, run `ssh root@192.168.1.1 'chmod 755 /lib/upgrade/do_stage2'` before invoking `sysupgrade`.
+> **Upgrading From Legacy Pre-Fix Builds (`do_stage2` `0644` bug):** If upgrading from a very old build where `/lib/upgrade/do_stage2` was not executable, run `chmod 755 /lib/upgrade/do_stage2` before running `sysupgrade` (`ac10-sysupgrade` checks and fixes this automatically).
 
 ---
 
-## 4. UART Serial Console & Bootloader Recovery
+## 4. First-Time Install / Unbrick via Realtek Bootloader TFTP (`192.168.1.6`)
 
-- **Serial Settings:** `115200 baud, 8N1, no flow control` (`picocom -b 115200 /dev/ttyUSB0`).
-- **Interrupt Bootloader:** Press `ESC` immediately at power-on to enter `<RealTek>`.
-- **Preferred Recovery:** Use TFTP (`192.168.1.6`) with `tftp-factory.bin` while watching progress on UART.
-- **RAM-Booting `initramfs` (Diagnostics Without Touching Flash):**
-  `openwrt-rtl819x-rtl8197f-tenda_ac10_vg-initramfs-kernel.bin` is linked with `LZMA_TEXT_START_INITRAMFS = 0x82000000`. It can be uploaded into RAM via `<RealTek>` (`XMOD` / TFTP RAM load) and jumped to (`J 0x82000000` or via its `cs6c` entry point) without overwriting SPI-NOR.
+Use **`openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-tftp-factory.bin`** (never `sysupgrade.bin`).
+
+1. Connect your PC to any **LAN** port (`0–3`) and configure static IP `192.168.1.2/24`.
+2. Enter `<RealTek>` TFTP mode: hold the physical **Reset** button while powering on (or press `ESC` on `115200 8N1` UART) until `192.168.1.6` responds to `ping`.
+3. Upload the factory TFTP image:
+   ```bash
+   busybox tftp -p \
+     -l openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-tftp-factory.bin \
+     -r ac10_618.bin \
+     192.168.1.6
+   ```
+4. Wait ~60–90 seconds for flash burn and reboot. Because `mtd0` (`0x000000–0x030000`) is read-only and never erased, bootloader TFTP recovery remains intact even after an interrupted flash.
 
 ---
 
-## 5. Reset Button & Failsafe Mode
+## 5. How `platform_do_upgrade` Writes Flash Safely
 
-Handled by `/etc/rc.button/reset` (non-TS-7022 branch, active on `tenda,ac10-vg`):
-
-| Press Duration | Action |
-|---|---|
-| **Short press (< 1 s)** | Clean `sync && reboot` |
-| **Long press (>= 5 s)** | LEDs enter failsafe state, then `factoryreset -y && reboot` (erases JFFS2 overlay) |
-
-### OpenWrt Failsafe Mode
-If you misconfigure networking or firewall:
-1. Power on the AC10 and watch `blue:sys` LED.
-2. When `blue:sys` blinks rapidly during preinit failsafe wait, press the **Reset** button.
-3. Connect to `192.168.1.1` via SSH (`root@192.168.1.1`, no password), run `mount_root`, fix `/etc/config/*` (or run `firstboot -y`), and `reboot -f`.
+1. **`stage2`:** Pivots to ramfs and remounts `/mnt` and `/overlay` read-only without `umount -l` (avoids the MIPS Linux `6.18` JFFS2 busy-inode kernel oops).
+2. **`platform_do_upgrade`:** Strips `fwtool` metadata -> erases `kernel` (`mtd1`) first (so power loss can never boot a mismatched kernel+rootfs) -> writes `rootfs` (`mtd2`) -> writes `kernel` (`mtd1`) last -> erases `rootfs_data` (`mtd3`).
+3. **`platform_copy_config`:** When keeping settings, writes `sysupgrade.tgz` into clean `rootfs_data` via `mtd jffs2write`, unpacked automatically on next boot.
+4. **`do_stage2` (`0755`):** Issues `reboot -f` cleanly.

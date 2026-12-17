@@ -1,0 +1,316 @@
+name: Build & Release Tenda AC10 OpenWrt Firmware
+
+on:
+  schedule:
+    # Triggers daily at 04:00 UTC during days 1-7; the first-monday-gate job ensures
+    # scheduled builds execute strictly on the FIRST MONDAY of every month.
+    - cron: '0 4 1-7 * *'
+  workflow_dispatch:
+    inputs:
+      source_mode:
+        description: 'OpenWrt upstream source mode'
+        required: true
+        default: 'latest'
+        type: choice
+        options:
+          - latest
+          - pinned
+      publish_release:
+        description: 'Publish verified firmware as a GitHub Release'
+        required: true
+        default: true
+        type: boolean
+      release_tag:
+        description: 'Optional custom release tag (leave blank for automatic vYYYY.MM.DD-<sha>)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tenda-ac10-firmware-build
+  cancel-in-progress: false
+
+jobs:
+  schedule-gate:
+    name: First-Monday Schedule Gate
+    runs-on: ubuntu-24.04
+    outputs:
+      should_run: ${{ steps.gate.outputs.should_run }}
+      source_mode: ${{ steps.gate.outputs.source_mode }}
+      publish_release: ${{ steps.gate.outputs.publish_release }}
+    steps:
+      - name: Evaluate schedule and inputs
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            dow="$(date -u +%u)"
+            dom="$(date -u +%-d)"
+            echo "UTC day-of-week=$dow (1=Mon), day-of-month=$dom"
+            if [ "$dow" -eq 1 ] && [ "$dom" -le 7 ]; then
+              echo "should_run=true" >> "$GITHUB_OUTPUT"
+              echo "source_mode=latest" >> "$GITHUB_OUTPUT"
+              echo "publish_release=true" >> "$GITHUB_OUTPUT"
+              echo "First Monday of the month confirmed — proceeding with monthly build."
+            else
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              echo "source_mode=latest" >> "$GITHUB_OUTPUT"
+              echo "publish_release=false" >> "$GITHUB_OUTPUT"
+              echo "Not the first Monday of the month — skipping cleanly."
+            fi
+          else
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "source_mode=${{ inputs.source_mode || 'latest' }}" >> "$GITHUB_OUTPUT"
+            echo "publish_release=${{ inputs.publish_release }}" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-and-release:
+    name: Build, Verify & Release (Tenda AC10 RTL8197F-VG)
+    needs: schedule-gate
+    if: needs.schedule-gate.outputs.should_run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Free runner disk space for OpenWrt build
+        run: |
+          df -h
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/lib/android \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/graalvm \
+            /usr/local/.ghcup || true
+          df -h
+
+      - name: Install OpenWrt build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk \
+            gcc-multilib g++-multilib gettext git \
+            libncurses-dev libssl-dev python3-setuptools \
+            rsync swig unzip zlib1g-dev file wget \
+            ccache device-tree-compiler squashfs-tools fakeroot zstd
+
+      - name: Restore OpenWrt download & ccache caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ github.workspace }}/.cache-dl
+            ${{ github.workspace }}/.cache-ccache
+          key: ac10-openwrt-6.18-${{ needs.schedule-gate.outputs.source_mode }}-${{ hashFiles('overlay/target/linux/rtl819x/ac10_vg.diffconfig', 'versions.sh') }}-${{ github.run_id }}
+          restore-keys: |
+            ac10-openwrt-6.18-${{ needs.schedule-gate.outputs.source_mode }}-${{ hashFiles('overlay/target/linux/rtl819x/ac10_vg.diffconfig', 'versions.sh') }}-
+            ac10-openwrt-6.18-${{ needs.schedule-gate.outputs.source_mode }}-
+            ac10-openwrt-6.18-
+
+      - name: Determine release tag & upstream metadata
+        id: meta
+        run: |
+          source ./versions.sh
+          MODE="${{ needs.schedule-gate.outputs.source_mode }}"
+          if [ "$MODE" = "latest" ]; then
+            UPSTREAM_SHA="$(git ls-remote "$OPENWRT_URL" "refs/heads/$OPENWRT_BRANCH" | awk '{print $1}')"
+          else
+            UPSTREAM_SHA="$OPENWRT_COMMIT"
+          fi
+          SHORT_SHA="${UPSTREAM_SHA:0:8}"
+          CUSTOM_TAG="${{ inputs.release_tag }}"
+          if [ -n "$CUSTOM_TAG" ]; then
+            TAG="$CUSTOM_TAG"
+          else
+            TAG="v$(date -u +%Y.%m.%d)-${SHORT_SHA}"
+          fi
+          echo "source_mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "upstream_sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Planned release tag: $TAG (OpenWrt $MODE @ $UPSTREAM_SHA)"
+
+      - name: Assemble tree, verify upstream compatibility & defconfig
+        run: |
+          mkdir -p "${{ github.workspace }}/.cache-dl" "${{ github.workspace }}/.cache-ccache"
+          OPENWRT_REF="${{ steps.meta.outputs.source_mode }}" \
+          FEEDS_REF="${{ steps.meta.outputs.source_mode }}" \
+          OPENWRT_MIRROR_FEEDS=1 \
+          RELEASE_TAG="${{ steps.meta.outputs.release_tag }}" \
+          GITHUB_REPO="${{ github.repository }}" \
+          SHARED_DL="${{ github.workspace }}/.cache-dl" \
+          SHARED_CCACHE="${{ github.workspace }}/.cache-ccache" \
+          ./scripts/ac10-assemble-build.sh --assemble-only
+
+      - name: Early feed-patch compatibility check (luci-mod-network rtl8192cd patch)
+        run: |
+          cd openwrt
+          make tools/quilt/compile -j"$(nproc)"
+          make package/feeds/luci/luci-mod-network/prepare V=s
+
+      - name: Download source tarballs
+        run: |
+          cd openwrt
+          make -j"$(nproc)" download
+          find dl -size -1024c -exec ls -l {} + || true
+
+      - name: Compile OpenWrt firmware
+        run: |
+          cd openwrt
+          set -o pipefail
+          if ! make -j"$(nproc)" 2>&1 | tee ../build-compile.log; then
+            echo "::warning::Parallel build failed; re-running single-threaded verbose to capture exact error."
+            make -j1 V=s 2>&1 | tee ../build-error.log
+            exit 1
+          fi
+
+      - name: Run strict pre-flash verification gate (sizes, cs6c, sum16, fwtool, DTB, SquashFS)
+        id: verify
+        run: |
+          set -o pipefail
+          ./scripts/ac10-verify-artifacts.sh ./openwrt 2>&1 | tee verify-report.log
+
+      - name: Stage release artifacts, checksums, manifest & release notes
+        id: stage
+        run: |
+          set -euo pipefail
+          OUT="openwrt/bin/targets/rtl819x/rtl8197f"
+          PREFIX="openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs"
+          STAGE="release-assets"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+
+          for suf in sysupgrade.bin tftp-factory.bin full.bin kernel.bin rootfs.bin; do
+            cp "$OUT/${PREFIX}-${suf}" "$STAGE/"
+          done
+          cp "$OUT/openwrt-rtl819x-rtl8197f-tenda_ac10_vg.manifest" "$STAGE/"
+          cp "$OUT/profiles.json" "$STAGE/"
+          cp "$OUT/version.buildinfo" "$STAGE/"
+          cp "$OUT/feeds.buildinfo" "$STAGE/"
+          cp openwrt/target/linux/rtl819x/base-files/etc/ac10-release "$STAGE/ac10-release.txt"
+          cp verify-report.log "$STAGE/verify-report.log"
+          tail -n 300 build-compile.log > "$STAGE/build-tail.log" || true
+
+          (cd "$STAGE" && sha256sum \
+            "${PREFIX}-sysupgrade.bin" \
+            "${PREFIX}-tftp-factory.bin" \
+            "${PREFIX}-full.bin" \
+            "${PREFIX}-kernel.bin" \
+            "${PREFIX}-rootfs.bin" \
+            openwrt-rtl819x-rtl8197f-tenda_ac10_vg.manifest \
+            profiles.json \
+            version.buildinfo \
+            feeds.buildinfo \
+            > SHA256SUMS)
+
+          source "$STAGE/ac10-release.txt"
+          PKG_COUNT="$(wc -l < "$STAGE/openwrt-rtl819x-rtl8197f-tenda_ac10_vg.manifest")"
+          K_SIZE="$(stat -c '%s' "$STAGE/${PREFIX}-kernel.bin")"
+          R_SIZE="$(stat -c '%s' "$STAGE/${PREFIX}-rootfs.bin")"
+          S_SIZE="$(stat -c '%s' "$STAGE/${PREFIX}-sysupgrade.bin")"
+          T_SIZE="$(stat -c '%s' "$STAGE/${PREFIX}-tftp-factory.bin")"
+          K_FREE_KIB="$(( (2359296 - K_SIZE) / 1024 ))"
+          R_FREE_KIB="$(( (3735552 - R_SIZE) / 1024 ))"
+
+          PREV_TAG="$(gh release list --repo "${{ github.repository }}" --limit 1 --json tagName --jq '.[0].tagName // ""' || true)"
+          if [ -n "$PREV_TAG" ] && [ "$PREV_TAG" != "$AC10_RELEASE_TAG" ]; then
+            REPO_CHANGES="$(git log --oneline "${PREV_TAG}..HEAD" 2>/dev/null || git log --oneline -n 10)"
+          else
+            REPO_CHANGES="$(git log --oneline -n 10)"
+          fi
+
+          cat > RELEASE_NOTES.md <<EOF_NOTES
+          ## Tenda AC10 (RTL8197F-VG) — Production OpenWrt Firmware (${AC10_RELEASE_TAG})
+
+          Automated production dual-stack router build for **Tenda AC10 (`tenda,ac10-vg`, RTL8197F-VG, 8 MB BH25Q64 SPI-NOR, 128 MB DDR2, RTL8367RB-VB, RTL8812FE)**.
+
+          ### Upstream & Build Metadata
+          | Field | Value |
+          |---|---|
+          | **Release Tag** | \`${AC10_RELEASE_TAG}\` |
+          | **Source Mode** | \`${{ steps.meta.outputs.source_mode }}\` |
+          | **OpenWrt Version** | \`${OPENWRT_VERSION}\` |
+          | **OpenWrt Commit** | \`${OPENWRT_COMMIT}\` |
+          | **Linux Kernel** | \`${KERNEL_VERSION}\` |
+          | **RTL819x Base Overlay** | \`rastral-null/openwrt-ts7022@${TS7022_BASE_COMMIT:0:7}\` |
+          | **Installed Packages** | \`${PKG_COUNT}\` (see attached \`.manifest\`) |
+          | **Build Timestamp (UTC)** | \`${BUILD_DATE_UTC}\` |
+
+          ### Flash Budget & Image Verification (8 MB BH25Q64)
+          | Artifact | Size | Partition Headroom | Status |
+          |---|---:|---:|---|
+          | \`${PREFIX}-kernel.bin\` (\`mtd1\`, 2,304 KiB) | \`${K_SIZE}\` B | \`${K_FREE_KIB}\` KiB free | PASS (\`cs6c\`, \`sum16=0x0000\`) |
+          | \`${PREFIX}-rootfs.bin\` (\`mtd2\`, 3,648 KiB) | \`${R_SIZE}\` B | \`${R_FREE_KIB}\` KiB free | PASS (\`hsqs\`, \`sum16=0x0000\`) |
+          | \`${PREFIX}-sysupgrade.bin\` | \`${S_SIZE}\` B | \`<= 5,952\` KiB | PASS (\`fwtool\` \`tenda,ac10-vg\`) |
+          | \`${PREFIX}-tftp-factory.bin\` | \`${T_SIZE}\` B | \`ram_end < 0x81000000\` | PASS (single-segment \`cs6c\`) |
+
+          ### Included Production Features
+          - **Dual-Stack IPv4/IPv6:** \`dnsmasq\`, \`firewall4\` (\`nftables\` + Software Flow Offloading), \`odhcp6c\`, \`odhcpd-ipv6only\` (DHCPv4, DHCPv6, SLAAC, RA, IPv6 PD).
+          - **Hostname & mDNS:** \`umdns\` (\`.local\` discovery, advertising LuCI HTTP & Dropbear SSH) integrated with \`dnsmasq\`.
+          - **Dual-Band Wi-Fi:** 2.4 GHz (RTL8197F) + 5 GHz (RTL8812FE) via \`kmod-rtl8192cd\`, \`rtlmib\`, WEXT \`libiwinfo\`, and patched LuCI wireless UI.
+          - **PPPoE WAN:** \`ppp\`, \`ppp-mod-pppoe\`, \`luci-proto-ppp\`, automatic WAN \`mtu_fix=1\` MSS clamping, and IPv6-over-PPPoE PD support.
+          - **Lightweight QoS / Traffic Shaping:** \`tc-tiny\`, \`kmod-sched-core\`, \`kmod-sched-act-police\`, \`kmod-ifb\`, and \`/usr/sbin/wifi-qos-tbf\`.
+          - **Seamless Upgrades:** LuCI Web UI (\`System -> Backup / Flash Firmware\`) + \`/usr/sbin/ac10-sysupgrade\` CLI updater & rollback tool.
+
+          ### Upgrade Instructions
+          - **Via LuCI Web UI (Recommended):** Download \`${PREFIX}-sysupgrade.bin\`, verify against \`SHA256SUMS\`, and flash under **System -> Backup / Flash Firmware** with **Keep settings** checked.
+          - **Via Router SSH (\`ac10-sysupgrade\`):**
+            \`\`\`sh
+            ac10-sysupgrade check
+            ac10-sysupgrade upgrade ${AC10_RELEASE_TAG}
+            \`\`\`
+          - **First-Time Install / Unbrick (Bootloader TFTP \`192.168.1.6\`):** Use \`${PREFIX}-tftp-factory.bin\` (never \`sysupgrade.bin\`).
+          - **Upgrade Notice (Migrating From Earlier Headless Dumb AP Builds):** If upgrading from the earlier 52-package Dumb AP profile (\`ap_tenda\`), perform a **clean install** (uncheck *Keep settings* or run \`sysupgrade -v -n\`) so the 4-LAN + 1-WAN router switch/firewall configuration is generated cleanly.
+
+          ### Automated CI Validation vs. Physical Hardware Testing
+          - **Automated in CI (Passed):** Kernel \`6.18\` compatibility, upstream patch & LuCI \`rtl8192cd\` patch application, partition & RAM bounds, \`cs6c\`/\`sum16\` checksums, \`fwtool\` metadata, 18 compiled DTB checks, SquashFS binary/kmod/\`do_stage2\` \`0755\` audit.
+          - **Requires Physical Hardware:** Live Wi-Fi RF throughput, ISP PPPoE/IPv6-PD negotiation, physical LED/button checks, and on-device flash write test (run \`./scripts/verify-router.sh\` after flashing).
+
+          ### Repository Changelog
+          \`\`\`text
+          ${REPO_CHANGES}
+          \`\`\`
+
+          ### SHA-256 Checksums
+          \`\`\`text
+          $(cat "$STAGE/SHA256SUMS")
+          \`\`\`
+          EOF_NOTES
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload build & verification artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tenda-ac10-${{ steps.meta.outputs.release_tag }}
+          path: |
+            release-assets/
+            RELEASE_NOTES.md
+            verify-report.log
+            build-error.log
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Publish GitHub Release (only after 100% verification pass)
+        if: success() && needs.schedule-gate.outputs.publish_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.release_tag }}"
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Release $TAG already exists — refusing to overwrite existing release for rollback safety."
+            exit 1
+          fi
+          gh release create "$TAG" \
+            --repo "${{ github.repository }}" \
+            --title "Tenda AC10 OpenWrt ${TAG}" \
+            --notes-file RELEASE_NOTES.md \
+            release-assets/*

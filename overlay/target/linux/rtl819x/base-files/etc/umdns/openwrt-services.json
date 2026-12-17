@@ -1,0 +1,11 @@
+{
+	"http_80": {
+		"service": "_http._tcp.local",
+		"port": 80,
+		"txt": [ "path=/" ]
+	},
+	"ssh_22": {
+		"service": "_ssh._tcp.local",
+		"port": 22
+	}
+}

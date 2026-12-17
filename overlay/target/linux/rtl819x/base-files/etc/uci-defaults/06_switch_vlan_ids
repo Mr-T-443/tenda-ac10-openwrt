@@ -1,39 +1,43 @@
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# Tenda AC10 (RTL8197F-VG) Dumb AP + 5-port Gigabit switch initialization:
-# - Renumbers switch_vlan 1 -> 9 (fid 0) so internal RTL8197F switch (rtl819x_eth.c)
-#   forwards all 5 RJ45 ports (0 1 2 3 4 6t) to the CPU.
-# - Moves br-lan port from eth0.1 -> eth0.9 and removes any wan/wan6 interfaces.
-# - Sets factory LAN MAC from mtd0@0x20000 (TENDA.lan_mac) on eth0 and br-lan.
-# - Configures DHCPv4 hostname + native IPv6 host mode (lan6 dhcpv6 reqaddress=try, reqprefix=no)
-#   and system hostname 'ap_tenda' for upstream DNS (.lan) & umdns (ap_tenda.local).
+# Tenda AC10 (RTL8197F-VG) Dual-Stack Router Switch & Factory MAC Initialization:
+# - Renumbers switch_vlan 1 -> 9 (LAN, FID 0, ports 0 1 2 3 6t) and 2 -> 8
+#   (WAN, FID 1, ports 4 6t) so the internal RTL8197F switch (rtl819x_eth.c)
+#   forwards LAN and WAN frames cleanly between RGMII and CPU.
+# - Updates br-lan -> eth0.9 (ip6assign=60), wan -> eth0.8, wan6 -> eth0.8
+#   (dhcpv6, reqaddress=try, reqprefix=auto) for full IPv4/IPv6 dual-stack & PD.
+# - Sets factory Ethernet MACs from mtd0@0x20000 (TENDA.lan_mac, wan = +4).
+# - Sets default hostname 'Tenda-AC10' (for Tenda-AC10.lan & Tenda-AC10.local)
+#   only on fresh installs, preserving user settings across sysupgrades.
 
 . /lib/functions.sh
 
 case "$(board_name)" in
-	tenda,ac10-vg) ;;
+	electra,rx23302|transerv,ts7022|tenda,ac10-vg) ;;
 	*) exit 0 ;;
 esac
 
-[ "$(uci -q get network.lan.device)" = "br-lan" ] || exit 0
-
-renumber_dumb_ap() {
+renumber() {
 	local sec="$1" vlan
 	config_get vlan "$sec" vlan
 	case "$vlan" in
 		1)
 			uci set network."$sec".vlan='9'
 			uci set network."$sec".fid='0'
-			uci set network."$sec".ports='0 1 2 3 4 6t'
 			;;
 		2)
-			uci delete network."$sec"
+			uci set network."$sec".vlan='8'
+			uci set network."$sec".fid='1'
 			;;
 	esac
 }
 
+# Only transform untouched first-boot config (preserves custom configs on sysupgrade).
+[ "$(uci -q get network.lan.device)" = "br-lan" ] || exit 0
+[ "$(uci -q get network.wan.device)" = "eth0.2" ] || exit 0
+
 config_load network
-config_foreach renumber_dumb_ap switch_vlan
+config_foreach renumber switch_vlan
 
 for sec in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)=device$/\1/p"); do
 	[ "$(uci -q get network."$sec".name)" = "br-lan" ] || continue
@@ -42,38 +46,49 @@ for sec in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)=device$/\1/p")
 	uci -q add_list network."$sec".ports='eth0.9'
 done
 
-uci -q delete network.wan
-uci -q delete network.wan6
-uci -q delete network.lan.ip6assign
-uci set network.lan.proto='dhcp'
-uci set network.lan.hostname='ap_tenda'
+uci set network.lan.ip6assign='60'
+uci set network.wan.device='eth0.8'
 
-uci set network.lan6='interface'
-uci set network.lan6.device='br-lan'
-uci set network.lan6.proto='dhcpv6'
-uci set network.lan6.reqaddress='try'
-uci set network.lan6.reqprefix='no'
-
-. /lib/functions/system.sh
-mtd=$(grep -m1 '"boot"' /proc/mtd | cut -d: -f1)
-if [ -n "$mtd" ]; then
-	lan_mac=$(dd if="/dev/$mtd" bs=4096 skip=32 count=4 2>/dev/null | tr '\0' '\n' |
-		sed -n 's/^TENDA\.lan_mac=//p' | head -n1 | tr 'A-F' 'a-f')
-	case "$lan_mac" in
-		[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f])
-			uci set network.dev_eth0=device
-			uci set network.dev_eth0.name='eth0'
-			uci set network.dev_eth0.macaddr="$lan_mac"
-			for sec in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)=device$/\1/p"); do
-				[ "$(uci -q get network."$sec".name)" = "br-lan" ] || continue
-				uci set network."$sec".macaddr="$lan_mac"
-			done
-			;;
-	esac
+if [ -n "$(uci -q get network.wan6)" ]; then
+	uci set network.wan6.device='eth0.8'
+else
+	uci set network.wan6='interface'
+	uci set network.wan6.device='eth0.8'
+	uci set network.wan6.proto='dhcpv6'
 fi
-uci commit network
+uci set network.wan6.reqaddress='try'
+uci set network.wan6.reqprefix='auto'
 
-uci set system.@system[0].hostname='ap_tenda'
-uci commit system
+if [ "$(board_name)" = "tenda,ac10-vg" ]; then
+	. /lib/functions/system.sh
+	mtd=$(grep -m1 '"boot"' /proc/mtd | cut -d: -f1)
+	if [ -n "$mtd" ]; then
+		lan_mac=$(dd if="/dev/$mtd" bs=4096 skip=32 count=4 2>/dev/null | tr '\0' '\n' |
+			sed -n 's/^TENDA\.lan_mac=//p' | head -n1 | tr 'A-F' 'a-f')
+		case "$lan_mac" in
+			[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f])
+				wan_mac=$(macaddr_add "$lan_mac" 4)
+				uci set network.dev_eth0=device
+				uci set network.dev_eth0.name='eth0'
+				uci set network.dev_eth0.macaddr="$lan_mac"
+				for sec in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)=device$/\1/p"); do
+					[ "$(uci -q get network."$sec".name)" = "br-lan" ] || continue
+					uci set network."$sec".macaddr="$lan_mac"
+				done
+				uci set network.dev_wan=device
+				uci set network.dev_wan.name='eth0.8'
+				uci set network.dev_wan.macaddr="$wan_mac"
+				;;
+		esac
+	fi
+
+	cur_host="$(uci -q get system.@system[0].hostname)"
+	if [ -z "$cur_host" ] || [ "$cur_host" = "OpenWrt" ]; then
+		uci set system.@system[0].hostname='Tenda-AC10'
+		uci commit system
+	fi
+fi
+
+uci commit network
 
 exit 0

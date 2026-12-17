@@ -1,0 +1,147 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Seamless GitHub-Releases firmware updater & rollback helper for Tenda AC10 (tenda,ac10-vg).
+#
+# Because rtl819x/rtl8197f is an out-of-tree OpenWrt target not hosted on upstream
+# sysupgrade.openwrt.org (ASU), this helper provides an equivalent safe workflow:
+#   - Queries GitHub Releases for Mr-T-443/tenda-ac10-openwrt
+#   - Downloads sysupgrade.bin + SHA256SUMS over HTTPS into /tmp
+#   - Verifies SHA-256 checksum, fwtool metadata (sysupgrade -T), and do_stage2 (+x)
+#   - Preserves existing UCI configuration (/etc/config/*) by default during sysupgrade
+#
+# Usage:
+#   ac10-sysupgrade check
+#   ac10-sysupgrade list
+#   ac10-sysupgrade download [tag|latest]
+#   ac10-sysupgrade upgrade  [tag|latest] [--clean]
+set -eu
+
+REPO="Mr-T-443/tenda-ac10-openwrt"
+ASSET_BIN="openwrt-rtl819x-rtl8197f-tenda_ac10_vg-squashfs-sysupgrade.bin"
+ASSET_SUMS="SHA256SUMS"
+WORK_DIR="/tmp/ac10-upgrade"
+RELEASE_FILE="/etc/ac10-release"
+
+[ -f "$RELEASE_FILE" ] && . "$RELEASE_FILE"
+REPO="${GITHUB_REPO:-$REPO}"
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+fetch_api() {
+	uclient-fetch -qO - \
+		--header="Accept: application/vnd.github+json" \
+		--header="User-Agent: tenda-ac10-openwrt" \
+		"$1" || die "Failed to fetch $1 (check WAN/DNS/HTTPS connectivity)"
+}
+
+fetch_file() {
+	uclient-fetch -qO "$2" --header="User-Agent: tenda-ac10-openwrt" "$1" || \
+		die "Failed to download $1"
+}
+
+get_release_json() {
+	local tag="${1:-latest}"
+	if [ "$tag" = "latest" ]; then
+		fetch_api "https://api.github.com/repos/${REPO}/releases/latest"
+	else
+		fetch_api "https://api.github.com/repos/${REPO}/releases/tags/${tag}"
+	fi
+}
+
+cmd_check() {
+	local json tag published name
+	echo "Installed release: ${AC10_RELEASE_TAG:-unknown} (OpenWrt ${OPENWRT_VERSION:-unknown}, kernel ${KERNEL_VERSION:-unknown})"
+	json="$(get_release_json latest)"
+	tag="$(printf '%s' "$json" | jsonfilter -e '@.tag_name' 2>/dev/null || true)"
+	published="$(printf '%s' "$json" | jsonfilter -e '@.published_at' 2>/dev/null || true)"
+	name="$(printf '%s' "$json" | jsonfilter -e '@.name' 2>/dev/null || true)"
+	[ -n "$tag" ] || die "No published GitHub Releases found for ${REPO}."
+	echo "Latest release:    ${tag} (${published}) - ${name}"
+	if [ "${AC10_RELEASE_TAG:-}" = "$tag" ]; then
+		echo "Status: Up to date."
+	else
+		echo "Status: Update available! Run 'ac10-sysupgrade upgrade' (or download '$ASSET_BIN' for LuCI)."
+	fi
+}
+
+cmd_list() {
+	local json
+	json="$(fetch_api "https://api.github.com/repos/${REPO}/releases?per_page=10")"
+	echo "Recent releases in ${REPO} (for upgrade or rollback):"
+	printf '%s' "$json" | jsonfilter -e '@[*].tag_name' 2>/dev/null | while read -r tag; do
+		[ -n "$tag" ] || continue
+		if [ "${AC10_RELEASE_TAG:-}" = "$tag" ]; then
+			echo "  - $tag  [installed]"
+		else
+			echo "  - $tag"
+		fi
+	done
+}
+
+cmd_download() {
+	local tag="${1:-latest}" json rtag bin_url sums_url expected actual
+	json="$(get_release_json "$tag")"
+	rtag="$(printf '%s' "$json" | jsonfilter -e '@.tag_name' 2>/dev/null || true)"
+	[ -n "$rtag" ] || die "Release '$tag' not found in ${REPO}."
+
+	bin_url="$(printf '%s' "$json" | jsonfilter -e "@.assets[@.name=\"${ASSET_BIN}\"].browser_download_url" 2>/dev/null | head -n1)"
+	sums_url="$(printf '%s' "$json" | jsonfilter -e "@.assets[@.name=\"${ASSET_SUMS}\"].browser_download_url" 2>/dev/null | head -n1)"
+	[ -n "$bin_url" ] || die "Asset ${ASSET_BIN} not found in release ${rtag}."
+	[ -n "$sums_url" ] || die "Asset ${ASSET_SUMS} not found in release ${rtag}."
+
+	mkdir -p "$WORK_DIR"
+	rm -f "$WORK_DIR/$ASSET_BIN" "$WORK_DIR/$ASSET_SUMS"
+
+	echo "Downloading ${ASSET_SUMS} from release ${rtag}..."
+	fetch_file "$sums_url" "$WORK_DIR/$ASSET_SUMS"
+
+	echo "Downloading ${ASSET_BIN} from release ${rtag}..."
+	fetch_file "$bin_url" "$WORK_DIR/$ASSET_BIN"
+
+	expected="$(grep " ${ASSET_BIN}\$" "$WORK_DIR/$ASSET_SUMS" | awk '{print $1}' | head -n1)"
+	[ -n "$expected" ] || die "${ASSET_BIN} checksum missing from ${ASSET_SUMS}."
+	actual="$(sha256sum "$WORK_DIR/$ASSET_BIN" | awk '{print $1}')"
+	[ "$expected" = "$actual" ] || die "SHA-256 mismatch! expected=$expected actual=$actual"
+	echo "[PASS] SHA-256 verified: $actual"
+
+	sysupgrade -T "$WORK_DIR/$ASSET_BIN" || die "sysupgrade -T image validation failed!"
+	echo "[PASS] sysupgrade -T metadata & board compatibility verified"
+	echo "Verified image ready at: $WORK_DIR/$ASSET_BIN"
+}
+
+cmd_upgrade() {
+	local tag="latest" clean=0 arg
+	for arg in "$@"; do
+		case "$arg" in
+			--clean|-n) clean=1 ;;
+			*) tag="$arg" ;;
+		esac
+	done
+
+	cmd_download "$tag"
+
+	# Guard against legacy pre-fix images where do_stage2 lost +x
+	if [ -f /lib/upgrade/do_stage2 ] && [ ! -x /lib/upgrade/do_stage2 ]; then
+		echo "Fixing missing +x on /lib/upgrade/do_stage2..."
+		chmod 755 /lib/upgrade/do_stage2
+	fi
+
+	if [ "$clean" -eq 1 ]; then
+		echo "Starting CLEAN sysupgrade (factory defaults; existing config will NOT be preserved)..."
+		exec sysupgrade -v -n "$WORK_DIR/$ASSET_BIN"
+	else
+		echo "Starting sysupgrade (preserving existing network, Wi-Fi, PPPoE & firewall configuration)..."
+		exec sysupgrade -v "$WORK_DIR/$ASSET_BIN"
+	fi
+}
+
+case "${1:-}" in
+	check)    cmd_check ;;
+	list)     cmd_list ;;
+	download) shift; cmd_download "${1:-latest}" ;;
+	upgrade)  shift; cmd_upgrade "$@" ;;
+	*)
+		echo "Usage: $0 {check|list|download [tag|latest]|upgrade [tag|latest] [--clean]}" >&2
+		exit 2
+		;;
+esac
