@@ -142,6 +142,7 @@ for f in \
   usr/libexec/tc-tiny \
   usr/sbin/wifi-qos-tbf \
   usr/sbin/ac10-sysupgrade \
+  www/luci-static/resources/view/system/flash.js \
   www/luci-static/resources/view/network/wireless.js; do
   test -f "$R/$f" || { echo "FAIL: Missing in SquashFS: $f"; exit 1; }
 done
@@ -189,7 +190,7 @@ grep -q '0xB8000844' "$R/etc/init.d/rx23302-led" || { echo "FAIL: E1 pinmux fix 
 ls "$R"/usr/lib/libiwinfo.so* >/dev/null 2>&1 || { echo "FAIL: libiwinfo missing"; exit 1; }
 
 # Verify justified removals are absent
-for absent in usr/sbin/ustp etc/init.d/zram; do
+for absent in usr/bin/apk usr/sbin/ustp etc/init.d/zram; do
   if [ -e "$R/$absent" ]; then
     echo "FAIL: Excluded artifact still present: $absent"
     exit 1

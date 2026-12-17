@@ -244,13 +244,13 @@ for req in \
   odhcp6c odhcpd-ipv6only \
   ppp ppp-mod-pppoe kmod-ppp kmod-pppoe \
   umdns \
-  luci luci-app-firewall luci-proto-ipv6 luci-proto-ppp uhttpd rpcd libiwinfo \
+  luci-light luci-mod-admin-full luci-app-firewall luci-proto-ipv6 luci-proto-ppp uhttpd rpcd libiwinfo \
   uclient-fetch libustream-mbedtls ca-bundle \
   tc-tiny kmod-sched-core kmod-sched-act-police kmod-ifb \
   dropbear swconfig kmod-rtl8192cd wifi-scripts rtlmib; do
   grep -q "^CONFIG_PACKAGE_${req}=y$" .config || die "Required production router package missing: $req"
 done
-! grep -qE '^CONFIG_PACKAGE_(zram-swap|kmod-zram|ustp)=y$' .config || \
+! grep -qE '^CONFIG_PACKAGE_(apk-mbedtls|apk-openssl|luci-app-package-manager|zram-swap|kmod-zram|ustp)=y$' .config || \
   die "Excluded optimization package unexpectedly enabled"
 grep -q '^# CONFIG_KERNEL_SWAP is not set$' .config || die "CONFIG_KERNEL_SWAP unexpectedly enabled"
 echo "DEFCONFIG_INVARIANTS_OK"

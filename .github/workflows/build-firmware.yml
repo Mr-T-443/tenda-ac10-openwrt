@@ -177,7 +177,11 @@ jobs:
           set -o pipefail
           if ! make -j"$(nproc)" 2>&1 | tee ../build-compile.log; then
             echo "::warning::Parallel build failed; re-running single-threaded verbose to capture exact error."
-            make -j1 V=s 2>&1 | tee ../build-error.log
+            make -j1 V=s 2>&1 | tee ../build-error.log || true
+            if [ -d build_dir/target-mipsel_24kc_musl/root-rtl819x ]; then
+              echo "=== Top 30 largest files in rootfs staging dir (for flash-budget diagnostics) ==="
+              find build_dir/target-mipsel_24kc_musl/root-rtl819x -type f -printf '%s %p\n' | sort -nr | head -n 30
+            fi
             exit 1
           fi
 

@@ -13,8 +13,8 @@ Read this file first when resuming work on the **Tenda AC10 (RTL8197F-VG)** Open
   - Complete Dual-Band Wi-Fi (`kmod-rtl8192cd`, `rtlmib`, WEXT `libiwinfo`, patched LuCI wireless UI)
   - Complete PPPoE WAN (`ppp`, `ppp-mod-pppoe`, `luci-proto-ppp`, automatic WAN `mtu_fix=1` MSS clamping)
   - Lightweight `tc` QoS (`tc-tiny`, `kmod-sched-core`, `kmod-sched-act-police`, `kmod-ifb`, `/usr/sbin/wifi-qos-tbf`)
-  - Full LuCI Web UI + `/usr/sbin/ac10-sysupgrade` GitHub-Releases updater/rollback helper (`uclient-fetch`, `libustream-mbedtls`, `ca-bundle`)
-  - Justified flash optimizations: `1024 KiB` SquashFS, `-Os`/MIPS16/sstrip, `zram-swap`/`CONFIG_KERNEL_SWAP` and `ustp` excluded.
+  - Full LuCI Web UI (`luci-light` — omits only `luci-app-package-manager`) + `/usr/sbin/ac10-sysupgrade` GitHub-Releases updater/rollback helper (`uclient-fetch`, `libustream-mbedtls`, `ca-bundle`)
+  - Justified flash optimizations: `1024 KiB` SquashFS, `-Os`/MIPS16/sstrip, runtime `apk-mbedtls`/`luci-app-package-manager`/`zlib`, `zram-swap`/`CONFIG_KERNEL_SWAP`, and `ustp` excluded to keep comfortable `mtd2` (`3,648 KiB`) headroom.
 - **Automated CI/CD:** `.github/workflows/build-firmware.yml` builds monthly on the **first Monday of every month** against upstream OpenWrt `main` (`6.18`) and supports manual `workflow_dispatch` (`latest` or `pinned` baseline in `versions.sh`). Heavy compilation runs on GitHub Actions, not locally.
 - **Flash Layout (8 MB `BH25Q64`):**
   - `mtd0` (`0x000000–0x030000`, `192 KiB`, **READ-ONLY**): Realtek `v554` bootloader + factory config/MACs at `0x20000` (`TENDA.lan_mac`, `TENDA.wlan0_mac` = 5G, `TENDA.wlan1_mac` = 2.4G).

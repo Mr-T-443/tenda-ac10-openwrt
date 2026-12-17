@@ -52,7 +52,7 @@ Instead of relying on a fragile monolithic `git apply`, `scripts/apply-upstream-
 ### Purposeful Additions
 | Package(s) | Requirement Fulfilled |
 |---|---|
-| `luci`, `luci-light`, `luci-base`, `luci-app-firewall`, `luci-proto-ipv6`, `luci-proto-ppp`, `luci-mod-*`, `uhttpd*`, `rpcd*`, `libiwinfo*` | Complete Web UI for IPv4/IPv6, PPPoE, Wi-Fi (WEXT), firewall, and seamless LuCI `sysupgrade`. |
+| `luci-light`, `luci-base`, `luci-app-firewall`, `luci-proto-ipv6`, `luci-proto-ppp`, `luci-mod-admin-full`, `uhttpd*`, `rpcd*`, `libiwinfo*` | Complete Web UI for IPv4/IPv6, PPPoE, Wi-Fi (WEXT), firewall, and seamless LuCI `sysupgrade` (omits only `luci-app-package-manager`). |
 | `umdns` + `/etc/umdns/openwrt-services.json` | Full mDNS / `.local` resolution and automatic LAN service discovery (`_http._tcp`, `_ssh._tcp`). |
 | `tc-tiny`, `kmod-sched-core`, `kmod-sched-act-police`, `kmod-ifb` + `/usr/sbin/wifi-qos-tbf` | Lightweight per-SSID / per-interface traffic shaping (`TBF` + `fq_codel` egress, low-CPU ingress `police`, optional `--ifb`). |
 | `/usr/sbin/ac10-sysupgrade` + `/etc/ac10-release` | GitHub-Releases firmware update check, SHA-256 + `sysupgrade -T` verification, config-preserving upgrade & version rollback. |
@@ -60,6 +60,7 @@ Instead of relying on a fragile monolithic `git apply`, `scripts/apply-upstream-
 ### Justified Removals & Flash Optimizations (8 MB SPI-NOR / 128 MB DDR2)
 | Setting / Removal | Technical Justification |
 |---|---|
+| `# CONFIG_PACKAGE_apk-mbedtls is not set`, `# CONFIG_PACKAGE_luci-app-package-manager is not set`, `# CONFIG_PACKAGE_zlib is not set` | Official `downloads.openwrt.org` publishes no `rtl819x/rtl8197f` kmod/target repository; all required packages are built directly into SquashFS and updated atomically via monthly releases (`LuCI` / `ac10-sysupgrade`). Frees ~250–320 KiB in the 3,648 KiB `mtd2` rootfs partition while retaining `uclient-fetch` + `libustream-mbedtls` + `ca-bundle` for HTTPS upgrades. |
 | `# CONFIG_PACKAGE_zram-swap is not set`, `# CONFIG_PACKAGE_kmod-zram is not set`, `# CONFIG_KERNEL_SWAP is not set` | Hardware has `128 MB` DDR2 with `>50 MiB` free idle and `0 KiB` swap usage in live testing; removing swap saves both `mtd1` kernel space and `mtd2` rootfs space. |
 | `# CONFIG_PACKAGE_ustp is not set` | Spanning Tree Protocol daemon is unnecessary on a single-switch home/SOHO router and saves flash + runtime RAM. |
 | `CONFIG_TARGET_SQUASHFS_BLOCK_SIZE=1024` + `-Os` / `MIPS16` / `GC_SECTIONS` / `SSTRIP` | Maximizes SquashFS compression ratio so the full router + LuCI + PPPoE + mDNS + `tc` stack fits comfortably inside `mtd2` (`3,648 KiB`) with healthy headroom for future monthly snapshots. |
