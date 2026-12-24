@@ -71,7 +71,14 @@ OPENWRT_REF=latest ./scripts/ac10-assemble-build.sh  # latest upstream OpenWrt m
 | [`docs/08-known-limitations-and-troubleshooting.md`](docs/08-known-limitations-and-troubleshooting.md) | Known limitations, security hardening, upgrade caveats & troubleshooting playbook |
 | [`docs/09-live-verification-report.md`](docs/09-live-verification-report.md) | Automated CI validation scope vs. physical-hardware verification records |
 
-## Attribution & Upstream Base
+## License & Attribution
 
-- [OpenWrt](https://github.com/openwrt/openwrt) (`main` Linux `6.18` branch)
-- [rastral-null/openwrt-ts7022](https://github.com/rastral-null/openwrt-ts7022) for the `rtl819x/rtl8197f` Linux `6.18` target, vendor `rtl8192cd`/`rtl8192fe` driver integration, `iwinfo` WEXT patches, LuCI `rtl8192cd` patch, and HWNAT/switch framework.
+Repository license: **`GPL-2.0-only`** (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)).
+
+### Reusing This Repository
+If you fork, redistribute, publish firmware images based on this repo, or reuse its overlays, patches, or CI scripts, please preserve all copyright and license notices (required under GPL-2.0) and credit **Mr-T-443** with a link to [`Mr-T-443/tenda-ac10-openwrt`](https://github.com/Mr-T-443/tenda-ac10-openwrt) and any issues or discussions you reference.
+
+### Attribution & Upstream Base
+- **[OpenWrt](https://github.com/openwrt/openwrt)** (`main` Linux `6.18` branch), [`openwrt/packages`](https://github.com/openwrt/packages), and [`openwrt/luci`](https://github.com/openwrt/luci).
+- **[`rastral-null/openwrt-ts7022`](https://github.com/rastral-null/openwrt-ts7022)** (`GPL-2.0`) — `rtl819x/rtl8197f` Linux `6.18` target, vendor `rtl8192cd`/`rtl8192fe` driver integration, `iwinfo` WEXT patches, LuCI `rtl8192cd` patch, HWNAT/switch framework, and `transerv_ts7022` DTS base.
+- **[`sowarden/hh71vm-openwrt`](https://github.com/sowarden/hh71vm-openwrt)** (`GPL-2.0`, commit `8881e78`) — base for `overlay/target/linux/rtl819x/base-files/lib/netifd/wireless/rtl8192cd.sh`.

@@ -1,0 +1,30 @@
+Copyright (c) 2026 Mr-T-443 (https://github.com/Mr-T-443)
+Repository: https://github.com/Mr-T-443/tenda-ac10-openwrt
+License: GPL-2.0-only (see LICENSE)
+
+Matches SPDX headers across scripts, patches, and overlay files (GPL-2.0-only / GPL-2.0).
+
+================================================================================
+Attribution & Reuse Notice
+================================================================================
+Under GPL-2.0-only, redistributors and derivative works must keep all copyright,
+license, and modification notices intact (no additional legal restrictions are
+added beyond the terms of GPL-2.0-only).
+
+If you use, fork, redistribute, build firmware images from, or publish work
+based on this repository, please credit Mr-T-443 with a link to this repository
+and any relevant issues, pull requests, or discussions you rely on:
+- Credit Mr-T-443 with a link to `https://github.com/Mr-T-443/tenda-ac10-openwrt` (and any relevant issues/discussions you reference).
+
+================================================================================
+Third-Party & Upstream Attributions
+================================================================================
+Upstream & Component Credits:
+- rastral-null/openwrt-ts7022 (https://github.com/rastral-null/openwrt-ts7022, GPL-2.0)
+  rtl819x/rtl8197f Linux 6.18 target, vendor rtl8192cd/rtl8192fe driver
+  integration, iwinfo WEXT patches, LuCI rtl8192cd patch, HWNAT/switch
+  framework, and transerv_ts7022 DTS base for rtl8197f_tenda_ac10_vg.dts.
+- sowarden/hh71vm-openwrt (https://github.com/sowarden/hh71vm-openwrt, GPL-2.0)
+  Commit 8881e78 — base for
+  overlay/target/linux/rtl819x/base-files/lib/netifd/wireless/rtl8192cd.sh.
+- OpenWrt (https://github.com/openwrt/openwrt), openwrt/packages, openwrt/luci.
